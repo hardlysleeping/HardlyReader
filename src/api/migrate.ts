@@ -34,7 +34,7 @@ import type { ApiState, HiddenCategoriesState, FavoritesState, SidebarIndentStat
 import type { Positions } from "../lib/positions";
 import type { PrefsDoc } from "../lib/prefs-sync";
 import { emptyPrefs } from "../lib/prefs-sync";
-import type { SyncSnapshot, RecordStamp, SyncedMark } from "./local/sync";
+import type { ApplyReport, SyncSnapshot, RecordStamp, SyncedMark } from "./local/sync";
 
 /**
  * How much of the server a copy takes.
@@ -105,7 +105,32 @@ export interface MigrationCapture {
   snapshot: SyncSnapshot;
   source: MigrationSource;
   skipped: MigrationSkipped[];
+  /** Addresses the host map moved, as the preview shows them. */
+  rewrites: { from: string; to: string }[];
+  /** Feeds whose host only resolves from the server, left as the server spells them. */
+  unreachable: string[];
+  /**
+   * Reads that failed without failing the copy — a starred list the server would
+   * not page, a walk that hit its page cap. Shown in the result, never swallowed.
+   */
+  problems: string[];
 }
+
+/**
+ * The second a copy stamps its records with.
+ *
+ * One, not now. A copy is a stranger: it knows the server's *shape*, not when the
+ * reader last touched anything here, and a record stamped at the current second
+ * would outrank an edit the reader made five minutes ago and quietly undo it. At
+ * second one it is later than nothing — which is all it needs to fill an empty
+ * library — and earlier than every real edit, so running the copy twice changes
+ * nothing the second time.
+ *
+ * Zero is not usable: `parseSyncedSidebar` drops a record with no stamp, and an
+ * arrangement is exactly what a copy is here to carry.
+ */
+export const MIGRATION_STAMP_AT = 1;
+
 
 /**
  * What a copy would do, before it does it.
@@ -128,8 +153,13 @@ export interface MigrationPlan {
    * reader supplied a map entry. Never guessed at.
    */
   unreachable: string[];
-  marksLanded: number;
-  marksSkipped: number;
+  /**
+   * Stars in the capture. Where they land is decided by the merge, not here: a
+   * star whose article this device has not fetched is counted as skipped by
+   * `applySnapshot`, and inventing an estimate in the preview would be a promise
+   * the apply has to break.
+   */
+  stars: number;
   /** Sentences the panel shows verbatim, in the order it shows them. */
   warnings: string[];
 }
@@ -153,7 +183,7 @@ export function describeMigration(plan: MigrationPlan): string {
   const feeds = `${plan.feedsToAdd.length} feed${plan.feedsToAdd.length === 1 ? "" : "s"}`;
   const known = plan.feedsKnown > 0 ? `, ${plan.feedsKnown} already here` : "";
   const folders = `${plan.foldersToAdd.length} folder${plan.foldersToAdd.length === 1 ? "" : "s"}`;
-  const stars = plan.marksLanded > 0 ? `, ${plan.marksLanded} stars` : "";
+  const stars = plan.stars > 0 ? `, ${plan.stars} star${plan.stars === 1 ? "" : "s"}` : "";
   const unreachable =
     plan.unreachable.length > 0
       ? ` — ${plan.unreachable.length} feed${plan.unreachable.length === 1 ? "" : "s"} need an address on this network`
@@ -187,6 +217,9 @@ export function emptyCapture(device = "", writtenAt = 0): MigrationCapture {
       adapter: false,
     },
     skipped: [],
+    rewrites: [],
+    unreachable: [],
+    problems: [],
   };
 }
 
@@ -463,6 +496,100 @@ export function captureStars(
     };
   }
   return marks;
+}
+
+/* ---------------------------------------------------------------------------
+ * The preview
+ * ------------------------------------------------------------------------- */
+
+/**
+ * What this copy would change here, said before it changes anything.
+ *
+ * Two questions, and both are the kind that go wrong silently: which feeds are
+ * new (so the count is not a lie about an empty library), and which addresses
+ * cannot work from this device. Nothing here estimates stars — the merge is the
+ * only thing that knows which of them have an article to land on.
+ */
+export function planMigration(capture: MigrationCapture, local: SyncSnapshot): MigrationPlan {
+  const liveFeeds = new Set(
+    Object.entries(local.feeds)
+      .filter(([, record]) => !record.removed)
+      .map(([url]) => url),
+  );
+  const liveFolders = new Set(
+    Object.entries(local.folders)
+      .filter(([, record]) => !record.removed)
+      .map(([name]) => name),
+  );
+
+  const allFeeds = Object.keys(capture.snapshot.feeds);
+  const feedsToAdd = allFeeds.filter((url) => !liveFeeds.has(url));
+  const foldersToAdd = Object.keys(capture.snapshot.folders).filter((name) => !liveFolders.has(name));
+
+  const warnings: string[] = [];
+  if (capture.unreachable.length > 0) {
+    warnings.push(
+      `${capture.unreachable.length} feed${capture.unreachable.length === 1 ? "" : "s"} ` +
+        "are subscribed at an address only the server can reach. They will subscribe here and never fetch " +
+        "until an address on this network is set for them.",
+    );
+  }
+  if (capture.rewrites.length > 0) {
+    warnings.push(
+      `${capture.rewrites.length} feed${capture.rewrites.length === 1 ? "" : "s"} will be subscribed at a ` +
+        "different address, so they fetch from this device.",
+    );
+  }
+  for (const skip of capture.skipped) {
+    warnings.push(`${skip.count} ${skip.reason} will not be carried.`);
+  }
+  if (capture.source.stars > 0) {
+    warnings.push(
+      `${capture.source.stars} starred article${capture.source.stars === 1 ? "" : "s"} travel as stars. ` +
+        "A star whose article is not on this device yet is skipped and counted, not invented.",
+    );
+  }
+  if (!capture.source.adapter) {
+    warnings.push(
+      "This server has no HardlyReader adapter, so only feeds and folders travel: no hidden categories, " +
+        "no pins, no indent, no preferences.",
+    );
+  }
+
+  return {
+    feedsToAdd,
+    feedsKnown: allFeeds.length - feedsToAdd.length,
+    foldersToAdd,
+    rewrites: capture.rewrites,
+    unreachable: capture.unreachable,
+    stars: capture.source.stars,
+    warnings,
+  };
+}
+
+/**
+ * One line for the result: what the merge wrote, and what it could not.
+ *
+ * Deliberately not `describeImport`: an archive's line answers an archive's
+ * questions (manifest, counts of what the file held). A copy has to answer the
+ * two the reader is about to notice — how many stars found their article, and how
+ * many did not — and a line that omitted the second would read as a loss.
+ */
+export function describeCopy(applied: ApplyReport, conflicts: number): string {
+  const parts: string[] = [];
+  const feeds = applied.feedsAdded.length;
+  const folders = applied.foldersAdded.length;
+  if (feeds > 0) parts.push(`${feeds} feed${feeds === 1 ? "" : "s"} added`);
+  if (folders > 0) parts.push(`${folders} folder${folders === 1 ? "" : "s"} added`);
+  if (applied.marksApplied > 0) parts.push(`${applied.marksApplied} star${applied.marksApplied === 1 ? "" : "s"} kept`);
+  if (feeds === 0 && folders === 0 && applied.marksApplied === 0) parts.push("nothing was new here");
+  const skipped =
+    applied.marksSkipped > 0
+      ? ` ${applied.marksSkipped} star${applied.marksSkipped === 1 ? "" : "s"} had no article here to land on.`
+      : "";
+  const conflictsLine =
+    conflicts > 0 ? ` ${conflicts} item${conflicts === 1 ? "" : "s"} kept this device's copy.` : "";
+  return `${parts.join(", ")}.${skipped}${conflictsLine}`.replace(/\s+/g, " ");
 }
 
 /* Re-exported for the modules that build a capture, so they import one file. */

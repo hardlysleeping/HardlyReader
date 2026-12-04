@@ -158,6 +158,17 @@ export function dueFeeds(
 }
 
 /**
+ * Every feed, by address, with no due time and no cap.
+ *
+ * Sorted by key rather than by due time because, for a copy, nothing is "more
+ * due" than anything else: the whole library was just subscribed and the only
+ * thing that matters is that each feed is visited once.
+ */
+export function everyFeed(feeds: readonly FeedRow[]): FeedRow[] {
+  return [...feeds].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+}
+
+/**
  * Why a wake happened.
  *
  * `launch` and `resume` are the app's own events; `background` is the one iOS
@@ -216,6 +227,15 @@ export interface RefreshOptions {
    * attack on the sites being read, not a faster refresh.
    */
   concurrency?: number;
+  /**
+   * Every feed once, whatever its due time, and no per-wake cap.
+   *
+   * One caller uses this: a copy that has just subscribed a whole server's
+   * library, where nothing is stored yet so every feed is due and the six-a-wake
+   * cap would take days. It is not a way to make an ordinary wake faster — the
+   * cap and the due times are the politeness, and politeness is the point.
+   */
+  every?: boolean;
 }
 
 /** Four at a time: enough to hide the per-request latency, few enough to stay polite. */
@@ -309,7 +329,7 @@ export async function refreshDueFeeds(options: RefreshOptions): Promise<RefreshR
   }
 
   const feeds = await options.store.feeds();
-  const due = dueFeeds(feeds, at, policy);
+  const due = options.every === true ? everyFeed(feeds) : dueFeeds(feeds, at, policy);
   report.due = due.length;
 
   // A small pool, not a burst: `concurrency` feeds are in flight at once and the
@@ -361,6 +381,19 @@ export async function refreshDueFeeds(options: RefreshOptions): Promise<RefreshR
   }
 
   return report;
+}
+
+/**
+ * One pass over the whole library, for a copy that has just landed.
+ *
+ * The same pool, the same store writes, the same report as a wake — only the feed
+ * selection differs (`every`). An interrupted crawl is resumable by running it
+ * again: a feed with no validators is due, and one that was read is not.
+ */
+export async function importCrawl(
+  options: Omit<RefreshOptions, "every" | "wake">,
+): Promise<RefreshReport> {
+  return refreshDueFeeds({ ...options, every: true, wake: "manual" });
 }
 
 type PollOutcome =

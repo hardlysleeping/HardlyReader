@@ -105,6 +105,9 @@ What the native task must do, whichever way it is built:
 - Finish within the system's deadline and call `setTaskCompleted(success:)`
   either way.
 
+A copy that has just subscribed a whole server's library does not wait for wakes: it runs
+`importCrawl` once over every feed, through the same pool (`docs/server-import.md`).
+
 A wake that fetches at most six feeds with conditional requests is small enough
 for the budget iOS gives. Anything that downloads whole articles in a background
 task is not, and the image/text caches are separate cards for that reason.
