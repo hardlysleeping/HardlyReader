@@ -32,6 +32,7 @@
   import GesturesPanel from "./GesturesPanel.svelte";
   import ReadingPanel from "./ReadingPanel.svelte";
   import BodyPanel from "./BodyPanel.svelte";
+  import CopyFromServer from "./CopyFromServer.svelte";
   import ThemePanel from "./ThemePanel.svelte";
   import { exportFeedsOpml, importFeedsFile } from "../lib/feeds-io";
   import { APP_VERSION } from "../lib/version";
@@ -61,7 +62,7 @@
     onsignout?: () => void;
   } = $props();
 
-  type SectionId = "accounts" | "extensions" | "account" | "messages" | "feeds" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "about";
+  type SectionId = "accounts" | "extensions" | "account" | "messages" | "feeds" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "copy" | "about";
 
   /**
    * The sections, in the order someone looks for them: who I am, what is in the
@@ -104,6 +105,7 @@
     { id: "bodies", label: "Saved text", note: "Article text kept on this device" },
     { id: "refreshing", label: "Refreshing", note: "Interval, and when it fetches" },
     { id: "device-sync", label: "Device sync", note: "Your own folder, both devices" },
+    { id: "copy", label: "Copy from a server", note: "Bring a server's library here" },
     { id: "about", label: "About", note: "Version" },
   ];
 
@@ -123,6 +125,9 @@
           showsDeviceSync(reader.profile, reader.categories.length, reader.upgradePitch),
       )
       .filter((section) => section.id !== "bodies" || showsSavedText(reader.profile))
+      // A copy writes into the library this window is reading, so it is offered
+      // only when that library is the one on this device.
+      .filter((section) => section.id !== "copy" || reader.profile?.kind === "local")
       // Messages belong to an account, so a device with none draws no section:
       // there is nothing addressed to it, and an empty bell would be a promise
       // the app cannot keep. Signing in draws it without reopening the sheet.
@@ -145,6 +150,7 @@
     list: false,
     gestures: false,
     layout: false,
+    copy: false,
     // Every section in `SECTIONS`, including the ones a device filters out:
     // the record is keyed by the type, so a section added to the list and not
     // here is a type error rather than a section that silently cannot open.
@@ -444,6 +450,10 @@
               <DeviceSyncPanel profile={reader.profile} />
             {:else if section.id === "extensions"}
               <ExtensionsPanel />
+            {:else if section.id === "copy"}
+              <!-- The one control that moves a library toward this device from a
+                   server. It reads the account and writes only the local store. -->
+              <CopyFromServer profile={reader.profile} />
             {:else}
               <div class="row">
                 <span class="key">Version</span>

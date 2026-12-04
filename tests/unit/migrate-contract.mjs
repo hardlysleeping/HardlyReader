@@ -25,8 +25,7 @@ const plan = {
   foldersToAdd: ["News"],
   rewrites: [],
   unreachable: [],
-  marksLanded: 0,
-  marksSkipped: 0,
+  stars: 0,
   warnings: [],
 };
 
