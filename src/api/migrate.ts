@@ -30,7 +30,7 @@
  * is the only part that knows a `Transport` exists.
  */
 import type { Session, StreamItem, Subscription, Tag, Transport } from "./freshrss";
-import type { HiddenCategoriesState, FavoritesState, SidebarIndentState } from "./hardlyread";
+import type { ApiState, HiddenCategoriesState, FavoritesState, SidebarIndentState } from "./hardlyread";
 import type { Positions } from "../lib/positions";
 import type { PrefsDoc } from "../lib/prefs-sync";
 import { emptyPrefs } from "../lib/prefs-sync";
@@ -190,6 +190,281 @@ export function emptyCapture(device = "", writtenAt = 0): MigrationCapture {
   };
 }
 
+/* ---------------------------------------------------------------------------
+ * Feeds and folders
+ * ------------------------------------------------------------------------- */
+
+/**
+ * True when a hostname only means something from the server's own side.
+ *
+ * The case this exists for is `pol-ler`, which is a container name: FreshRSS
+ * reaches it because the two containers share a Docker network, and nothing else
+ * on earth resolves it. A copy that subscribed that URL would look successful and
+ * never fetch again, so the planner lists these and refuses to pretend.
+ *
+ * A dotted name, a public address and an IPv6 address are all left alone — this
+ * is a warning, not a validation. `localhost` counts as unreachable on purpose:
+ * it is a loopback on whichever machine reads the URL, and the server's loopback
+ * is not this device's.
+ */
+export function hostLooksLocal(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host === "localhost.localdomain") return true;
+  if (host.startsWith("[") || host.includes(":")) return false;
+  if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|127\.)/.test(host)) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return false;
+  return !host.includes(".");
+}
+
+/**
+ * The address a feed should be subscribed at on this network, or `null`.
+ *
+ * Keys are tried as origin (`http://pol-ler:8088`), then `host:port`, then host,
+ * so one entry can move every feed behind a service without touching the paths.
+ * A target that carries a scheme replaces the whole origin; one without keeps the
+ * feed's own scheme, which is what makes `{"pol-ler:8088": "100.79.162.94:8088"}`
+ * work for both http and https sources.
+ */
+export function rewriteUrl(url: string, hostMap: HostMap): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  for (const key of [parsed.origin, parsed.host, parsed.hostname]) {
+    const target = hostMap[key];
+    if (!target || target.trim() === "") continue;
+    if (target.includes("://")) {
+      const base = target.replace(/\/+$/, "");
+      return `${base}${parsed.pathname}${parsed.search}`;
+    }
+    parsed.host = target.trim();
+    return parsed.toString();
+  }
+  return null;
+}
+
+/** A feed's URL, from the GReader id or the `url` field, prefix stripped once. */
+function feedUrlOf(sub: Subscription): string {
+  const id = typeof sub.id === "string" ? sub.id.trim() : "";
+  if (id.startsWith("feed/")) return id.slice("feed/".length).trim();
+  return typeof sub.url === "string" ? sub.url.trim() : "";
+}
+
+/** A feed's folder: the first non-empty category label, because the local model holds one. */
+function folderOf(sub: Subscription): string | null {
+  for (const category of sub.categories ?? []) {
+    const label = typeof category?.label === "string" ? category.label.trim() : "";
+    if (label !== "") return label;
+  }
+  return null;
+}
+
+/** The library's shape, plus what the addresses cost. */
+export interface StructureCapture {
+  feeds: SyncSnapshot["feeds"];
+  folders: SyncSnapshot["folders"];
+  rewrites: { from: string; to: string }[];
+  /** Feed URLs as the server spells them whose host cannot resolve off its network. */
+  unreachable: string[];
+}
+
+/**
+ * Subscriptions and categories become the document's feeds and folders.
+ *
+ * A feed already subscribed at the rewritten address is not duplicated: the key
+ * *is* the address, so the host map runs before the record is keyed. That is also
+ * why the map is applied here rather than in the merge.
+ */
+export function captureStructure(
+  subs: readonly Subscription[],
+  stamp: RecordStamp,
+  hostMap: HostMap = {},
+): StructureCapture {
+  const feeds: SyncSnapshot["feeds"] = {};
+  const folders: SyncSnapshot["folders"] = {};
+  const rewrites: { from: string; to: string }[] = [];
+  const unreachable: string[] = [];
+
+  for (const sub of subs) {
+    const asServerHasIt = feedUrlOf(sub);
+    if (asServerHasIt === "") continue;
+    const rewritten = rewriteUrl(asServerHasIt, hostMap);
+    const url = rewritten ?? asServerHasIt;
+    if (rewritten !== null && rewritten !== asServerHasIt) {
+      rewrites.push({ from: asServerHasIt, to: rewritten });
+    } else if (hostLooksLocal(asServerHasIt)) {
+      unreachable.push(asServerHasIt);
+    }
+    if (feeds[url] !== undefined) continue;
+
+    const folder = folderOf(sub);
+    if (folder !== null && folders[folder] === undefined) {
+      folders[folder] = { createdAt: stamp.at, removed: false, ...stamp };
+    }
+    const title = typeof sub.title === "string" ? sub.title.trim() : "";
+    feeds[url] = {
+      title: title === "" ? url : title,
+      titleSource: title === "" ? "url" : "feed",
+      folder,
+      addedAt: stamp.at,
+      removed: false,
+      ...stamp,
+    };
+  }
+
+  return { feeds, folders, rewrites, unreachable };
+}
+
+/* ---------------------------------------------------------------------------
+ * The arrangement
+ * ------------------------------------------------------------------------- */
+
+/** Everything the adapter said, or `null` where it said nothing. */
+export interface ArrangementInput {
+  /** One `/v1/state` read: hidden, favourites, indent. */
+  state: ApiState | null;
+  positions: Positions | null;
+  prefs: PrefsDoc | null;
+  stamp: RecordStamp;
+  /**
+   * Maps one of the server's ids to the key this library uses for the same row.
+   *
+   * The two id spaces are not the same: positions carry the server's ids, and the
+   * sidebar is keyed by whatever the local library calls the row. Rather than
+   * guess, the caller supplies the mapping and an unmapped id is dropped and
+   * counted — an order that silently points at nothing is worse than no order.
+   */
+  keyOf?: (serverId: string) => string | null;
+}
+
+/**
+ * The sidebar and the preferences, or `null` where the server never answered.
+ *
+ * `sidebar` is null when there is neither an adapter nor positions: that is
+ * "nothing was said", which merges as this device saying nothing. An *empty*
+ * document would mean the reader had hidden nothing and pinned nothing, and
+ * overwriting a real arrangement with it is the failure this guard prevents.
+ */
+export function captureArrangement(
+  input: ArrangementInput,
+): Pick<SyncSnapshot, "sidebar" | "prefs"> & { skipped: MigrationSkipped[] } {
+  const { state, positions, prefs, stamp } = input;
+  const keyOf = input.keyOf ?? ((id: string) => id);
+  const skipped: MigrationSkipped[] = [];
+  const sidebar = state === null && positions === null ? null : buildSidebar(input, keyOf, skipped);
+  return { sidebar, prefs: prefs ?? emptyPrefs(), skipped };
+}
+
+/** The arrangement itself, from whichever half answered. */
+function buildSidebar(
+  input: ArrangementInput,
+  keyOf: (serverId: string) => string | null,
+  skipped: MigrationSkipped[],
+): SyncSnapshot["sidebar"] {
+  const { state, positions, stamp } = input;
+  const hiddenNames: string[] = [];
+  const hiddenKeys: string[] = [];
+  const pinKeys: string[] = [];
+
+  if (state !== null && state.hiddenCategories?.available) {
+    const categories = state.hiddenCategories.categories ?? [];
+    for (const category of categories) {
+      if (category.hidden) hiddenNames.push(category.name);
+    }
+    for (const id of state.hiddenCategories.hiddenIds ?? []) {
+      const named = categories.find((category) => category.id === id);
+      if (named) hiddenKeys.push(named.name);
+    }
+  }
+  if (state !== null && state.favorites?.available) {
+    const categories = state.favorites.categories ?? [];
+    for (const id of state.favorites.ids ?? []) {
+      const named = categories.find((category) => category.id === id);
+      if (named) pinKeys.push(named.name);
+    }
+  }
+
+  let feedOrder: string[] = [];
+  let categoryOrder: string[] = [];
+  if (positions !== null) {
+    const dropped = { feeds: 0, categories: 0 };
+    feedOrder = [];
+    for (const serverId of positions.feeds ?? []) {
+      const key = keyOf(serverId);
+      if (key === null) dropped.feeds += 1;
+      else feedOrder.push(key);
+    }
+    categoryOrder = [];
+    for (const serverId of positions.categories ?? []) {
+      const key = keyOf(serverId);
+      if (key === null) dropped.categories += 1;
+      else categoryOrder.push(key);
+    }
+    if (dropped.feeds > 0) {
+      skipped.push({ reason: "feed positions this library has no row for", count: dropped.feeds });
+    }
+    if (dropped.categories > 0) {
+      skipped.push({ reason: "category positions this library has no row for", count: dropped.categories });
+    }
+  }
+
+  return {
+    hidden: hiddenKeys.length > 0 ? hiddenKeys : hiddenNames,
+    hiddenView: state?.hiddenCategories?.available ? state.hiddenCategories.view : "hidden",
+    pins: pinKeys,
+    pinFeeds: [],
+    pinView: state?.favorites?.available ? (state.favorites.view ?? "all") : "all",
+    indentPx: state?.sidebarIndent?.available ? state.sidebarIndent.px : null,
+    feedOrder,
+    categoryOrder,
+    ...stamp,
+  };
+}
+
+/* ---------------------------------------------------------------------------
+ * The reading list
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Starred articles become marks.
+ *
+ * Only the starred register is written: read is this device's own business and a
+ * read mark for an article it has not fetched has nothing to land on. A star is
+ * different in kind — it is a list the reader made, and the merge reports how many
+ * of them found their article (`marksSkipped`).
+ */
+export function captureStars(
+  items: readonly StreamItem[],
+  stamp: RecordStamp,
+  isStarred: (item: StreamItem) => boolean,
+): SyncSnapshot["marks"] {
+  const marks: SyncSnapshot["marks"] = {};
+  for (const item of items) {
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (id === "" || !isStarred(item)) continue;
+    const existing = marks[id];
+    if (existing !== undefined) continue;
+    marks[id] = {
+      read: false,
+      readAt: 0,
+      starred: true,
+      starredAt: stamp.at,
+      rev: stamp.rev,
+      by: stamp.by,
+    };
+  }
+  return marks;
+}
+
 /* Re-exported for the modules that build a capture, so they import one file. */
-export type { HiddenCategoriesState, FavoritesState, SidebarIndentState, Positions, PrefsDoc };
+export type { ApiState, HiddenCategoriesState, FavoritesState, SidebarIndentState, Positions, PrefsDoc };
 export type { SyncSnapshot, RecordStamp, SyncedMark, Subscription, Tag, StreamItem };
