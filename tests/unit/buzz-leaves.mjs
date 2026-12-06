@@ -47,7 +47,10 @@ const toggle = sidebar.slice(sidebar.indexOf("async function toggleFeed"), sideb
 check("the unfolding path closes Buzz too", /if \(buzz\.active\) buzz\.close\(\);/.test(toggle));
 check("before it opens the stream", toggle.indexOf("buzz.close()") < toggle.indexOf("reader.openStream"));
 
-check("the ⚡ still closes it", /if \(buzz\.active\) \{\s*buzz\.close\(\);\s*return;/.test(sidebar));
+// The section has its own flag now (`buzz.sectionOpen`), because a feed tapped
+// from inside a topic hands pane 2 to that feed without shutting the list it was
+// picked from (see `buzz-section-stays`). The ⚡ is the section's control.
+check("the ⚡ still closes it", /if \(buzz\.sectionOpen\) \{\s*buzz\.close\(\);\s*return;/.test(sidebar));
 
 if (failures > 0) {
   console.log(`\n${failures} of ${checks} checks failed`);

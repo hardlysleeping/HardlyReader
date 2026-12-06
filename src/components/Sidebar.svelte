@@ -528,6 +528,33 @@
   }
 
   /**
+   * A feed picked from inside a Buzz topic.
+   *
+   * The same act as a feed row, with one difference the owner asked for: the
+   * section stays open. Pressing a feed is how you leave the stories for that
+   * feed; it is not a request to shut the list you were reading the topics in.
+   * One boolean used to do both jobs, so the only feed tap inside Buzz collapsed
+   * the thing it was navigating from. In one panel the feed unfolds where the
+   * row sits, exactly as its own row would; everywhere else it opens in the
+   * posts pane.
+   */
+  async function openBuzzFeed(feed: { id: string; title: string }): Promise<void> {
+    buzz.leaveStories();
+    if (!inlinePosts) {
+      await focused.openStream(feed.id, feed.title);
+      return;
+    }
+    if (expandedFeed === feed.id) {
+      reader.setExpandedFeed(null);
+      return;
+    }
+    reader.setExpandedFeed(feed.id);
+    await reader.openStream(feed.id, feed.title);
+    await tick();
+    pinFeed(feed.id);
+  }
+
+  /**
    * The ⚡: open the section, or shut it.
    *
    * It does not change the stream underneath, so on a phone it also has to put
@@ -535,7 +562,7 @@
    * is a press that did nothing.
    */
   function toggleBuzz(): void {
-    if (buzz.active) {
+    if (buzz.sectionOpen) {
       buzz.close();
       return;
     }
@@ -1293,6 +1320,29 @@
     {#if phoneSidebar}
       <ThemeToggle size={30} />
     {/if}
+    <!-- Locked, the band folds itself away and the pin used to be a whole row
+         of its own above the caret: on a phone that was a third bar between the
+         search field and the tree for one glyph. It is the same mark in the
+         same row as the field and the day/night switch, so the row reads as the
+         sidebar's controls rather than as a control that lost its place. The
+         band keeps its own pin on every other device (see `SidebarBand`). -->
+    {#if phoneSidebar && reader.hiddenLocked}
+      <button
+        class="find-pin"
+        class:on={reader.pinView !== "without"}
+        class:only={reader.pinView === "only"}
+        onclick={() => void reader.cyclePinView()}
+        title={`Pinned: ${reader.pinnedCount} — click to change the pin filter`}
+        aria-label={`Pinned: ${reader.pinnedCount}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8" />
+          {#if reader.pinView === "without"}
+            <path d="M4 4l16 16" />
+          {/if}
+        </svg>
+      </button>
+    {/if}
   </div>
 
   <!-- The band, and nothing else. The day / night switch used to sit beside it on
@@ -1530,8 +1580,8 @@
   <div class="section buzz-section">
     <button
       class="row strong buzz-toggle"
-      class:active={buzz.active}
-      aria-expanded={buzz.active}
+      class:active={buzz.sectionOpen}
+      aria-expanded={buzz.sectionOpen}
       title="Stories more than one feed is carrying"
       onclick={toggleBuzz}
     >
@@ -1539,12 +1589,12 @@
         <svg viewBox="0 0 24 24"><path d="M13.5 2 4 13.6h6.1L8.6 22 20 10.2h-6.4z" /></svg>
       </span>
       <span class="label">Buzz</span>
-      {#if buzz.active && buzz.count > 0}
+      {#if buzz.sectionOpen && buzz.count > 0}
         <span class="count">{buzz.count}</span>
       {/if}
     </button>
 
-    {#if buzz.active}
+    {#if buzz.sectionOpen}
       <!-- Collapsed by default: the section opens as names, not a wall of
            feeds. The chevron is the only thing that unfolds a row, so reaching
            for the name never opens two things at once. -->
@@ -1593,14 +1643,13 @@
 
           {#if unfolded}
             {#each buzz.feedsFor(topic.id) as feed (feed.id)}
-              <!-- A feed here is a feed: pressing it leaves Buzz and shows that
-                   feed's posts, exactly as its own row would. -->
+              <!-- A feed here is a feed: pressing it hands the posts pane to
+                   that feed. The section stays open, because this list is what
+                   the reader is navigating from — a tap that collapsed it was
+                   throwing away the only way back. -->
               <button
                 class="row buzz-feed"
-                onclick={() => {
-                  buzz.close();
-                  void open(feed.id, feed.title);
-                }}
+                onclick={() => void openBuzzFeed(feed)}
               >
                 <span class="label">{feed.title}</span>
                 <span class="count">{feed.items}</span>
@@ -3062,6 +3111,51 @@
     fill: none;
     stroke: currentColor;
     stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* The pin in the locked phone row: the band's own control at the field's
+     height. It keeps the band's tone, so "Active"/"Only" still read at a glance
+     and "Hidden" still looks switched off. Only drawn on a phone (the band keeps
+     its pin everywhere else), so no device query is needed here. */
+  .find-pin {
+    --tone: var(--tone-pinned, var(--accent));
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .find-pin.on {
+    background: color-mix(in srgb, var(--tone) 11%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 32%, transparent);
+    color: var(--tone);
+  }
+
+  .find-pin.only {
+    --tone: color-mix(in srgb, var(--tone-pinned, var(--accent)) 68%, #fff);
+  }
+
+  .find-pin:active {
+    transform: scale(0.95);
+  }
+
+  .find-pin svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
   }

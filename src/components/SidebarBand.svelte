@@ -328,7 +328,7 @@
        what the curtain covers. The arrow points up while the controls are
        showing and down while they are hidden, so the direction always describes
        what a click will do. -->
-  {#if locked}
+  {#if locked && layout.device !== "phone"}
     <!-- The pin, on its own strip above the caret and everything the curtain
          covers.
          It was folded away with the rest for a while, on the argument that a
@@ -340,6 +340,10 @@
          band (`collapseBandForLock`), which is why this sits *outside* the reveal
          rather than in the compact row: folded, the band is a caret, and the pin
          stays under the thumb.
+         **Not on a phone.** There the pin is the same mark in the sidebar's
+         search row, beside the day/night switch (`Sidebar`), because a whole
+         strip for one glyph was a third bar between the field and the tree. The
+         window has no such row to put it in and keeps this strip.
          It sits *above* the caret on the owner's word (2026-11-07): the handle
          you fold with belongs at the bottom of the strip, under the things it
          folds, not on top of them.
@@ -372,9 +376,10 @@
     {#if locked}
       <!-- Locked: the band compacts to low-key glyphs on a quieter face. The
            eye is not among them — a bare eye still says a filter exists — and no
-           word is drawn. The pin is not here either: it keeps its own strip above
-           this row (see the caret's own comment), because a phone folds the whole
-           band the moment the lock lands. What is left is the way back in. -->
+           word is drawn. The pin is not here either: a window keeps it on its own
+           strip above this row (see the caret's own comment), and a phone puts it
+           in the search row, because a phone folds the whole band the moment the
+           lock lands. What is left is the way back in. -->
       <div class="band compact">
         <span class="seat" aria-hidden="true"></span>
         <button
