@@ -178,10 +178,13 @@ devices racing produce one unsubscribe and one no-op.
 
 ## Open decisions
 
-1. **Where the thirty days is spent.** As designed, the subscription stays open
-   and we send `unsubscribe` at the end. The alternative is to unsubscribe at
-   once and accept that Restore re-subscribes without history — simpler, faster,
-   honest, and it gives up the thing he asked for.
+1. ~~**Where the thirty days is spent.**~~ **Decided (2026-12-06): hiding now,
+   unsubscribing at thirty days.** The subscription stays open for the window and
+   the send happens at the end, so Restore really does restore: same feed, same
+   read state, same posts. The cost is a feed still being crawled for a reader
+   who is not reading it — and after `unsubscribe` its entries are gone on both
+   backends, so the alternative (subscribe at once, Restore re-subscribes) would
+   hand back a feed with its whole history unread.
 2. **Cross-device for FreshRSS accounts.** `SidebarDoc` carries records between
    local libraries today. Carrying them through `/v1/preferences` as well means
    adding a `removed` namespace; not doing it means a removal on the phone does
