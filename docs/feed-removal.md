@@ -40,34 +40,30 @@ area in Settings) and works it out against what this codebase actually does.
 
 Two consequences follow, and they decide the whole design:
 
-1. **Restoring a removed feed is a re-subscribe, not an undo.** After
+1. **A thirty-day restore cannot be a real delete plus a re-subscribe.** After
    `unsubscribe` the feed's entries are gone on both backends, so a restored
-   feed comes back with no history and everything unread again. That is the
-   accepted cost of removing it properly (the owner's call, 2026-12-06: *"why
-   wouldn't it, it's removed"*); the Restore copy says so before it does it.
+   feed comes back with no history and everything unread again. "Restore" that
+   silently loses the history is worse than no restore.
 2. **A category cannot be created empty on a FreshRSS account.** So "new
    category" is only honest where a feed is being filed into it at the same
    moment.
 
 ## The model
 
-Removing is **unsubscribing at once, keeping a record for thirty days**.
+Removing is **hiding now, unsubscribing later**.
 
-- Pressing remove writes the record and sends `unsubscribe` (or the local
-  delete) straight away. The row disappears because the feed is gone, not
-  because it is hidden.
-- The record outlives the request for one reason only: so **Restore** has
-  something to re-subscribe. It is a receipt, not a hiding place.
-- **Restore** re-subscribes the same address into the same category and drops
-  the record. The feed comes back with its current posts and none of its
-  history: everything it carries is unread again. The confirmation and the
-  Restore button both say this.
-- **Delete for good** drops the record. If the send failed (a phone offline at
-  the press), it retries the send first; a `400 no such feed` counts as done.
-- A record past thirty days is dropped on the next start or sync. Nothing else
-  is sent, because the feed left when it was removed.
-- If the app is uninstalled inside the window, the feed is already gone on the
-  server; an installation that comes back simply has no record to restore.
+- Pressing remove records the removal and takes the row out of the sidebar. No
+  request is sent.
+- The account keeps the subscription during the window. It keeps crawling a feed
+  nobody is reading; that is the price of an honest restore, and it is the same
+  crawler work the feed already caused.
+- **Restore** drops the record. The feed reappears where it was, with its read
+  state and its posts intact, because nothing ever left.
+- **Delete for good**, or the window expiring, sends `unsubscribe` (or the local
+  delete) and only then drops the record.
+- If the app is uninstalled or the device is lost inside the window, nothing was
+  sent: the feed is still subscribed and still there on the next install. The
+  failure direction is "the feed survived", never "the feed vanished silently".
 
 Unread counts while hidden: the reading list's badge sums per-feed counts, so a
 removed feed's count must be excluded from the list, every category and the
@@ -110,21 +106,21 @@ is merely still subscribed.
 
 ## Behaviour
 
-| Action | At the press | Restore | "Delete for good" |
+| Action | Now | At thirty days | At "Delete for good" |
 |---|---|---|---|
-| Feed | `unsubscribe`, `sentAt` stamped, counts excluded, record kept | re-subscribe the address into its category, record dropped | resend if `sentAt` is unset, record dropped |
-| Category | one `r=user/-/label/X` per feed (they become Uncategorized), record kept | re-file each feed back under the label, record dropped | resend if `sentAt` is unset, record dropped |
+| Feed | row hidden, counts excluded, record written | `unsubscribe`, `sentAt` stamped, record dropped | `unsubscribe` immediately, record dropped |
+| Category | category hidden with its feeds | one `r=user/-/label/X` per feed (they become Uncategorized), record dropped | same, immediately |
 
-The send is attempted at the press and, if it failed, retried once at start and
-after each sync — not on a timer: the app is not a daemon. A failed send keeps
-the record and retries next time, never a silent drop. A `400 no such feed`
-counts as done: something else already removed it.
+The sweep runs once at start and after each sync, not on a timer: the app is not
+a daemon, and a removal that expires while the app is closed is sent the next
+time it opens. A failed send keeps the record and retries next time — never a
+silent drop. A `400 no such feed` counts as done: something else already removed
+it.
 
-Cross-device: whichever device presses remove sends, and `sentAt` (written before
-the request, cleared on failure) is the record that says so, so two devices
-racing produce one unsubscribe and one no-op. A restore from another device
-re-subscribes; the record carries the address and category, so it does not need
-the feed row that the other device deleted.
+Cross-device: a record with `sentAt` unset and a timestamp past the window may be
+sent by any device; the second one to try gets the same `400` and treats it as
+done. `sentAt` is written before the request and cleared on failure, so two
+devices racing produce one unsubscribe and one no-op.
 
 ## Categories
 
@@ -139,8 +135,8 @@ the feed row that the other device deleted.
 - **Move to…** lists the existing categories, Uncategorized, and New category…
   It is `moveFeed`/`arrangeFeed` with a chosen target instead of a drop, so
   membership is still the server's and still rolled back when refused.
-- Restoring a removed category re-files its feeds under the label again; it does
-  not re-subscribe anything, because deleting a category never unsubscribed.
+- A removed category's feeds are *not* touched during the window; that is the
+  point of the window.
 
 ## UI
 
@@ -182,10 +178,10 @@ the feed row that the other device deleted.
 
 ## Open decisions
 
-1. ~~**Where the thirty days is spent.**~~ **Decided (2026-12-06): at once.**
-   Removing unsubscribes immediately; the thirty days is only how long the
-   receipt lives so Restore can re-subscribe. Restore does not bring history
-   back, and says so.
+1. **Where the thirty days is spent.** As designed, the subscription stays open
+   and we send `unsubscribe` at the end. The alternative is to unsubscribe at
+   once and accept that Restore re-subscribes without history — simpler, faster,
+   honest, and it gives up the thing he asked for.
 2. **Cross-device for FreshRSS accounts.** `SidebarDoc` carries records between
    local libraries today. Carrying them through `/v1/preferences` as well means
    adding a `removed` namespace; not doing it means a removal on the phone does
