@@ -13,7 +13,17 @@
  * which CSS silently drops.
  */
 
-export type ThemeMode = "dark" | "light" | "system" | "oled";
+export type ThemeMode = "dark" | "light" | "system";
+
+/**
+ * Modes that used to be their own choice.
+ *
+ * `oled` was a fourth mode that existed only to make the page pure black, and it
+ * was the better dark the whole time. There is one dark now — this table is what
+ * keeps a reader who picked OLED from being thrown back to the light on the
+ * update, without keeping a mode nobody can pick again.
+ */
+const RETIRED_MODES: Record<string, ThemeMode> = { oled: "dark" };
 
 export interface Theme {
   /** `system` follows the OS; the other two pin it. */
@@ -129,33 +139,32 @@ export const DEFAULT_THEME: Theme = {
 
 /** The page each mode uses when the theme has not picked one. */
 export const PAGE_COLOURS: Record<Exclude<ThemeMode, "system">, string> = {
-  dark: "#0c0c0e",
+  // Nothing is drawn, so nothing glows: on an OLED panel a black page is the
+  // only dark that is also a saving, and on an LCD it is simply the darkest.
+  dark: "#000000",
   light: "#fdfdfd",
-  // The one page a phone panel cannot dim: nothing is drawn, so nothing glows.
-  oled: "#000000",
 };
 
 /**
  * Whether a mode draws light ink on a dark page.
  *
- * `oled` is a dark mode with a blacker page, not a fourth palette, and every
- * place that asks "is this dark?" — the day/night button, the page colour under
- * a swatch — has to answer yes for it or it flips to a mode it is not in.
+ * Every place that asks "is this dark?" — the day/night button, the page colour
+ * under a swatch — has to get the same answer, or the button offers the mode the
+ * page is already in.
  */
 export function isDarkChoice(mode: ThemeMode, prefersDark = false): boolean {
-  if (mode === "dark" || mode === "oled") return true;
+  if (mode === "dark") return true;
   if (mode === "light") return false;
   return prefersDark;
 }
 
 export const THEME_KEY = "hardlyreader.theme.v1";
 
-export const THEME_MODES: ThemeMode[] = ["system", "dark", "light", "oled"];
+export const THEME_MODES: ThemeMode[] = ["system", "dark", "light"];
 export const THEME_MODE_LABELS: Record<ThemeMode, string> = {
   system: "Auto",
   dark: "Dark",
   light: "Light",
-  oled: "OLED Black",
 };
 
 /** `#rgb` or `#rrggbb`, the two forms `input type="color"` can produce. */
@@ -179,12 +188,19 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
+/** A stored mode, including one that has since been folded into another. */
+function readMode(value: unknown): ThemeMode {
+  if (THEME_MODES.includes(value as ThemeMode)) return value as ThemeMode;
+  const retired = RETIRED_MODES[String(value)];
+  return retired ?? DEFAULT_THEME.mode;
+}
+
 /** Reads a stored theme, keeping the default for anything missing or wrong. */
 export function parseTheme(raw: unknown): Theme {
   if (typeof raw !== "object" || raw === null) return { ...DEFAULT_THEME };
   const saved = raw as Record<string, unknown>;
   return {
-    mode: THEME_MODES.includes(saved.mode as ThemeMode) ? (saved.mode as ThemeMode) : DEFAULT_THEME.mode,
+    mode: readMode(saved.mode),
     accent: colour(saved.accent, DEFAULT_THEME.accent),
     accentEdges: typeof saved.accentEdges === "boolean" ? saved.accentEdges : DEFAULT_THEME.accentEdges,
     hidden: colour(saved.hidden, DEFAULT_THEME.hidden),

@@ -154,6 +154,14 @@ export interface FeedText {
   posts: readonly { id: string; title: string; text: string }[];
 }
 
+/** One post whose text or title matched, as a row of its own. */
+export interface PostHit {
+  id: string;
+  title: string;
+  /** The line the query landed on, or null when the title is what matched. */
+  snippet: string | null;
+}
+
 export interface FeedHit<F extends SearchableFeed> {
   feed: F;
   score: number;
@@ -162,6 +170,14 @@ export interface FeedHit<F extends SearchableFeed> {
   postTitle?: string;
   /** Null when the match was in the title rather than the body. */
   snippet?: string | null;
+  /**
+   * Every post in this feed that matched, in index order.
+   *
+   * A post is the thing the reader wants to open, so a text hit is drawn as
+   * rows of posts under the feed rather than as one row naming a feed and
+   * hoping the reader finds the post in it.
+   */
+  posts?: PostHit[];
 }
 
 /**
@@ -202,21 +218,36 @@ export function searchFeeds<F extends SearchableFeed>(
     for (const feed of groups.flatMap((group) => group.feeds)) {
       const entry = textIndex[feed.id];
       if (entry === undefined) continue;
+      const posts: PostHit[] = [];
       for (const post of entry.posts) {
         const at = normalise(post.text).indexOf(q);
         const inTitle = normalise(post.title).indexOf(q);
         if (at === -1 && inTitle === -1) continue;
-        keep({
-          feed,
-          // Text hits rank below names: you asked for a feed list, and a post is
-          // a reason to open it rather than the thing you were looking for.
-          score: 60,
-          via: "text",
-          postTitle: post.title,
-          snippet: at === -1 ? undefined : snippetAround(post.text, query),
+        posts.push({
+          id: post.id,
+          title: post.title,
+          snippet: at === -1 ? null : snippetAround(post.text, query),
         });
-        break;
       }
+      if (posts.length === 0) continue;
+      // Text never demotes a name: a feed matched by its own title stays a title
+      // hit, and simply carries the posts that also matched, so the reader can
+      // open one instead of the whole feed.
+      const current = best.get(feed.id);
+      if (current !== undefined) {
+        best.set(feed.id, { ...current, posts });
+        continue;
+      }
+      best.set(feed.id, {
+        feed,
+        // Text hits rank below names: you asked for a feed list, and a post is
+        // a reason to open it rather than the thing you were looking for.
+        score: 60,
+        via: "text",
+        postTitle: posts[0].title,
+        snippet: posts[0].snippet,
+        posts,
+      });
     }
   }
 

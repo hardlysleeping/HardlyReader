@@ -59,6 +59,7 @@ const ALLOWED = {
     "planMigration",
     "describeMigration",
     "describeCopy",
+    "sidebarIsEmpty",
   ]),
   "../lib/prefs-sync": new Set(["emptyPrefs"]),
   "../lib/positions": new Set(),

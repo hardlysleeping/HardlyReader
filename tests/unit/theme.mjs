@@ -219,28 +219,30 @@ check("the page colour is optional, and cleared means follow the mode", () => {
   assert.equal(parseTheme({ bg: "#101820" }).bg, "#101820");
   assert.equal(parseTheme({ bg: "red" }).bg, null);
   assert.equal(parseTheme({ bg: 42 }).bg, null);
-  assert.equal(PAGE_COLOURS.dark, "#0c0c0e");
+  // Dark is nothing drawn at all: on an OLED panel that is the only dark that
+  // is also a saving, and it is darker than the charcoal it replaced.
+  assert.equal(PAGE_COLOURS.dark, "#000000");
   assert.equal(PAGE_COLOURS.light, "#fdfdfd");
-  // The point of the fourth mode: the page is nothing at all.
-  assert.equal(PAGE_COLOURS.oled, "#000000");
+  assert.equal("oled" in PAGE_COLOURS, false, "OLED is not a fourth palette any more");
 });
 
-check("appearance offers exactly four modes, and OLED Black is the fourth", () => {
+check("appearance offers exactly three modes, and Dark is black", () => {
   // Order is the picker's: Auto first, the explicit choices after it.
-  assert.deepEqual(THEME_MODES, ["system", "dark", "light", "oled"]);
-  assert.equal(THEME_MODE_LABELS.oled, "OLED Black");
+  assert.deepEqual(THEME_MODES, ["system", "dark", "light"]);
+  assert.equal(THEME_MODE_LABELS.dark, "Dark");
   assert.equal(THEME_MODE_LABELS.system, "Auto");
 });
 
-check("a stored OLED theme survives a reload", () => {
-  assert.equal(parseTheme({ mode: "oled" }).mode, "oled");
-  // ...and it is a choice, not an alias that quietly becomes dark.
-  assert.notEqual(parseTheme({ mode: "oled" }).mode, "dark");
+check("a theme saved as OLED becomes the dark it now is", () => {
+  // Folding the mode away must not throw the reader into the light: the two
+  // pages are the same black, so the choice survives as Dark.
+  assert.equal(parseTheme({ mode: "oled" }).mode, "dark");
+  // Anything genuinely unknown is still the default rather than an alias.
+  assert.equal(parseTheme({ mode: "midnight" }).mode, DEFAULT_THEME.mode);
 });
 
-check("OLED counts as dark wherever the app asks", () => {
+check("dark is dark wherever the app asks", () => {
   // The day/night button would otherwise offer "dark" from inside a dark page.
-  assert.equal(isDarkChoice("oled"), true);
   assert.equal(isDarkChoice("dark"), true);
   assert.equal(isDarkChoice("light"), false);
   // Auto is the OS's answer, and only the OS's.
@@ -352,17 +354,24 @@ check("a bloom layer lifts the picture's bright parts only", () => {
   assert.equal(app.split('class="bg-bloom"').length - 1, 1);
 });
 
-check("the stylesheet paints OLED's page and panels true black", () => {
+check("the stylesheet paints dark's page and panels true black", () => {
   const css = readFileSync(join(root, "src", "app.css"), "utf8");
-  const at = css.indexOf(':root[data-theme="oled"]');
-  assert.ok(at > 0, "no OLED block in app.css");
-  const block = css.slice(at, css.indexOf("}", at));
+  const at = css.indexOf(':root[data-theme="dark"]');
+  assert.ok(at > 0, "no dark block in app.css");
+  const block = css.slice(at, css.indexOf("\n}", at));
   assert.match(block, /--bg: #000000;/);
-  // A charcoal panel on a black page is dark mode with a black margin: the
-  // surfaces have to go too, and the borders carry the structure instead.
+  // A lighter panel on a black page is a black margin, not a dark page: the
+  // surfaces go too, and the borders carry the structure instead.
   assert.match(block, /--surface-solid: #000000;/);
   assert.match(block, /--bg-alt: #000000;/);
+  assert.match(block, /--border: #34343e;/);
   assert.match(block, /color-scheme: dark;/);
+  // The folded-away mode leaves no rule behind for a stale attribute to reach.
+  assert.equal(css.includes('[data-theme="oled"]'), false, "an OLED rule survived");
+  // Auto on a dark machine is the same page, not a third charcoal.
+  const auto = css.slice(css.indexOf("@media (prefers-color-scheme: dark)"));
+  const first = auto.slice(0, auto.indexOf("\n}\n"));
+  assert.match(first, /--bg: #000000;/);
 });
 
 check("a background picture is a data URL or nothing", () => {

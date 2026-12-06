@@ -128,6 +128,24 @@ workflows:
             fi
           done
           echo "the share extension is a target of the app"
+      - name: Allow saving pictures to Photos
+        script: |
+          set -euo pipefail
+          # iOS does not merely refuse a photo-library write without this key — it
+          # TERMINATES the app. The system's own long-press menu on an image
+          # offers "Save to Photos", so the app could be killed by a menu none of
+          # our code draws; the reader reported exactly that. The key is written
+          # here and again onto the packaged product, because `tauri ios build`
+          # regenerates the plist (measured on the last IPA).
+          PLIST=$(find src-tauri/gen/apple -name 'Info.plist' -not -path '*/build/*' -not -path '*SubscribeExtension*' -print -quit)
+          [ -n "$PLIST" ] || { echo "no app Info.plist in gen/apple"; exit 1; }
+          echo "plist: $PLIST"
+          if /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$PLIST" >/dev/null 2>&1; then
+            echo "NSPhotoLibraryAddUsageDescription already declared"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :NSPhotoLibraryAddUsageDescription string "Saves a picture you chose from an article to your photo library."' "$PLIST"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$PLIST"
       - name: Let the app hide the status bar
         script: |
           set -euo pipefail
@@ -198,6 +216,15 @@ workflows:
             /usr/libexec/PlistBuddy -c 'Add :UIViewControllerBasedStatusBarAppearance bool false' "$APP/Info.plist"
           fi
           /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$APP/Info.plist"
+          # The photo-library key has to be on the product too, and for a harder
+          # reason than the status bar: iOS kills the app on the first write
+          # without it. Written before the build and again here, and read back.
+          if /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Set :NSPhotoLibraryAddUsageDescription "Saves a picture you chose from an article to your photo library."' "$APP/Info.plist"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :NSPhotoLibraryAddUsageDescription string "Saves a picture you chose from an article to your photo library."' "$APP/Info.plist"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist"
           rm -rf "$CM_BUILD_DIR/build/ipa"; mkdir -p "$CM_BUILD_DIR/build/ipa/Payload"
           cp -R "$APP" "$CM_BUILD_DIR/build/ipa/Payload/"
           cd "$CM_BUILD_DIR/build/ipa"
@@ -220,7 +247,7 @@ workflows:
           # release profile strips symbols, so a linked `hr_keychain_get` is
           # invisible to `strings` while its marker constant survives. One run was
           # spent discovering that the hard way.
-          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-status-bar-1 hardlyreader-keychain-1; do
+          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-save-photo-1 save_photo hardlyreader-status-bar-1 hardlyreader-keychain-1; do
             if grep -q -- "$symbol" "$CM_BUILD_DIR/build/binary-strings.txt"; then
               echo "found in the binary: $symbol"
             else

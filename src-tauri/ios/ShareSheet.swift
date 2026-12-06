@@ -30,6 +30,7 @@
 //  an untitled post shares its link alone rather than a blank subject line.
 //
 
+import Photos
 import UIKit
 
 /// Proof of life for CI.
@@ -161,4 +162,98 @@ public func hardlyreader_share(
     // The fetch is still in flight; the sheet is coming, so this is not a
     // failure and must not make the webview fall back to a copy.
     return 0
+}
+
+//  MARK: - Saving a picture to Photos
+
+/// Proof of life for CI, the same rule as the share marker above.
+let HardyReaderSavePhotoMarker = "hardlyreader-save-photo-1"
+
+/// The answer, written from whichever queue the library calls back on.
+///
+/// A captured `var` written from two closures is a data race Swift is entitled
+/// to miscompile, so the number lives behind a lock. Only ever one write happens;
+/// the lock is there so the reader of it sees that write.
+private final class PhotoSaveStatus: @unchecked Sendable {
+    private let lock = NSLock()
+    private var raw: Int32 = 5
+
+    func set(_ value: Int32) {
+        lock.lock()
+        raw = value
+        lock.unlock()
+    }
+
+    var value: Int32 {
+        lock.lock()
+        defer { lock.unlock() }
+        return raw
+    }
+}
+
+/// The photo half: `hardlyreader_save_photo(url)` from Rust.
+///
+/// Status codes, which `describe_save` in `share.rs` turns into sentences:
+///
+///     0  Photos has the picture
+///     1  the address did not answer with an image
+///     2  it was not a URL (refused by Rust before it got here)
+///     3  the reader has not allowed the photo library
+///     4  the library refused the write
+///     5  nothing answered in time
+///
+/// Called from a thread of Rust's choosing, never the main one, because it waits
+/// on a network fetch and on the permission prompt. Every UIKit call inside it
+/// hops to the queue it belongs on.
+@_cdecl("hardlyreader_save_photo")
+public func hardlyreader_save_photo(_ url: UnsafePointer<CChar>?) -> Int32 {
+    guard let pointer = url, let address = URL(string: String(cString: pointer)) else {
+        return 2
+    }
+    NSLog("%@ fetch %@", HardyReaderSavePhotoMarker, address.absoluteString)
+
+    let status = PhotoSaveStatus()
+    let done = DispatchSemaphore(value: 0)
+
+    var request = URLRequest(url: address, timeoutInterval: 15)
+    request.setValue("image/*", forHTTPHeaderField: "Accept")
+
+    URLSession.shared.dataTask(with: request) { data, _, _ in
+        guard let data, let picture = UIImage(data: data) else {
+            status.set(1)
+            done.signal()
+            return
+        }
+        // Add-only: the app never reads the library, so asking for the narrower
+        // permission is both the honest request and the one iOS grants without
+        // the full-library prompt.
+        let add: (@escaping (PHAuthorizationStatus) -> Void) -> Void = { answer in
+            if #available(iOS 14, *) {
+                PHPhotoLibrary.requestAuthorization(for: .addOnly) { answer($0) }
+            } else {
+                PHPhotoLibrary.requestAuthorization { answer($0) }
+            }
+        }
+        add { access in
+            guard access == .authorized || access == .limited else {
+                status.set(3)
+                done.signal()
+                return
+            }
+            PHPhotoLibrary.shared().performChanges({
+                PHAssetChangeRequest.creationRequestForAsset(from: picture)
+            }) { ok, _ in
+                status.set(ok ? 0 : 4)
+                done.signal()
+            }
+        }
+    }.resume()
+
+    // The wait is Rust's, and it is generous on purpose: the reader may be
+    // reading a permission prompt. Rust gives up at 40 s; this answers first so
+    // the failure it reports is the true one.
+    if done.wait(timeout: .now() + 35) == .timedOut {
+        return 5
+    }
+    return status.value
 }

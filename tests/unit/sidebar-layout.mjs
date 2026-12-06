@@ -120,7 +120,7 @@ function divSpan(text, className) {
   });
   check("the search row keeps its own outline, count and all", () => {
     // There the count is inside the titled row, so the row is the right box.
-    assert.match(source, /class="row group-title search-title" class:pinned=/);
+    assert.match(source, /class="row group-title search-title"\s+class:pinned=/);
     assert.match(markup, /<span class="count">\{reader\.countFor\(group\.id\)\}<\/span>/);
   });
 }
