@@ -1,3 +1,92 @@
+@import 'tailwindcss';
+
+/* motion-core:tokens:start */
+@variant dark (&:where(.dark, .dark *));
+
+:root {
+	--base-hue: 265;
+
+	--radius-base: 0.275rem;
+
+	--background-inset: oklch(0.9764 0.0013 var(--base-hue));
+	--background: oklch(1 0 0);
+	--background-muted: oklch(0.956 0.002 var(--base-hue));
+	--fixed-light: oklch(1 0 0);
+	--fixed-dark: oklch(0.183 0.006 var(--base-hue));
+	--foreground: oklch(0.1881 0.006 var(--base-hue));
+	--foreground-muted: oklch(0.5493 0.0081 var(--base-hue));
+	--accent: oklch(0.6996 0.201959 44.4414);
+	--accent-secondary: oklch(0.5096 0.151959 44.4414);
+	--border: oklch(0.4224 0.0013 var(--base-hue) / 0.1);
+
+	--shadow-xs: 0px 1px 1px -0.5px rgba(0, 0, 0, 0.06);
+	--shadow-sm:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06);
+	--shadow-md:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06), 0px 6px 6px -3px rgba(0, 0, 0, 0.06);
+	--shadow-lg:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06), 0px 12px 12px -6px rgba(0, 0, 0, 0.06);
+	--shadow-xl:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06),
+		0px 12px 12px -6px rgba(0, 0, 0, 0.06),
+		0px 24px 24px -12px rgba(0, 0, 0, 0.06);
+	--shadow-2xl:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06),
+		0px 12px 12px -6px rgba(0, 0, 0, 0.06),
+		0px 24px 24px -12px rgba(0, 0, 0, 0.06),
+		0px 48px 48px -24px rgba(0, 0, 0, 0.06);
+}
+
+.dark {
+	--background-inset: oklch(0.2099 0.0039 var(--base-hue));
+	--background: oklch(0.2574 0.0056 var(--base-hue));
+	--background-muted: oklch(0.283 0.0091 var(--base-hue));
+	--foreground: oklch(0.9674 0.0013 var(--base-hue));
+	--foreground-muted: oklch(0.669 0.0107 var(--base-hue));
+	--accent: oklch(0.6996 0.181959 44.4414);
+	--accent-secondary: oklch(0.5096 0.131959 44.4414);
+	--border: oklch(0.999 0.013 var(--base-hue) / 0.05);
+}
+
+@theme {
+	--color-fixed-light: var(--fixed-light);
+	--color-fixed-dark: var(--fixed-dark);
+	--color-background-inset: var(--background-inset);
+	--color-background: var(--background);
+	--color-background-muted: var(--background-muted);
+	--color-foreground: var(--foreground);
+	--color-foreground-muted: var(--foreground-muted);
+	--color-accent: var(--accent);
+	--color-accent-secondary: var(--accent-secondary);
+	--color-border: var(--border);
+
+	--radius-xs: calc(var(--radius-base) * 1);
+	--radius-sm: calc(var(--radius-base) * 2);
+	--radius-md: calc(var(--radius-base) * 3);
+	--radius-lg: calc(var(--radius-base) * 4);
+	--radius-xl: calc(var(--radius-base) * 6);
+	--radius-2xl: calc(var(--radius-base) * 8);
+	--radius-3xl: calc(var(--radius-base) * 12);
+	--radius-4xl: calc(var(--radius-base) * 16);
+	--radius-full: 9999px;
+
+	--shadow-xs: var(--shadow-xs);
+	--shadow-sm: var(--shadow-sm);
+	--shadow-md: var(--shadow-md);
+	--shadow-lg: var(--shadow-lg);
+	--shadow-xl: var(--shadow-xl);
+	--shadow-2xl: var(--shadow-2xl);
+}
+/* motion-core:tokens:end */
+
 /* One pulse, two places: the sidebar band answers a lock and an unlock, the
    header bar answers a sync. Same drawing each time — a thin ring on the bar's
    own edge that grows a hair and fades — so an action reads as the app
@@ -77,17 +166,16 @@
 
 /* Auto: no explicit choice, so the OS decides — and it decides *between the two
    palettes*, not on a third one of its own. These are the dark values
-   `[data-theme="dark"]` sets, to the hex: auto used to carry a lighter charcoal
-   (#17171a on #1f1f23) that read as grey next to the real dark and as nothing
-   like the light, so "auto" looked like a middle mode nobody asked for. */
+   `[data-theme="dark"]` sets, to the hex, so "auto" on a dark machine is the
+   same page as picking Dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --bg: #0c0c0e;
-    --surface-solid: #131316;
-    --bg-alt: #131316;
-    --border: #3a3a44;
-    --border-soft: #212128;
-    --hover: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    --bg: #000000;
+    --surface-solid: #000000;
+    --bg-alt: #000000;
+    --border: #34343e;
+    --border-soft: #1d1d24;
+    --hover: color-mix(in srgb, var(--accent) 14%, var(--bg));
     --text: #f4f4f7;
     --text-dim: #d2d2da;
     --muted: #9b9ba6;
@@ -96,31 +184,12 @@
   }
 }
 
+/* Dark. The page and every surface are true black: a lit pixel on an OLED panel
+   is a pixel spent, and on an LCD the same palette is simply the darkest one
+   there is. Structure is carried by the borders and by hover, which were already
+   doing that work, so nothing needs a fill to be legible. There used to be a
+   second, charcoal dark and an "OLED" mode beside it; black is the dark now. */
 :root[data-theme="dark"] {
-  /* Dark mode is meant to be dark: the panels sit on near-black so the text has
-     somewhere to be brighter than, and the borders are lighter than the gaps
-     between them so a divider is a line rather than a smudge. */
-  --bg: #0c0c0e;
-  --surface-solid: #131316;
-  --bg-alt: #131316;
-  --border: #3a3a44;
-  --border-soft: #212128;
-  --hover: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  --text: #f4f4f7;
-  --text-dim: #d2d2da;
-  --muted: #9b9ba6;
-  --star: #f2bf3c;
-  color-scheme: dark;
-}
-
-/* OLED: the dark palette with nothing lit that does not have to be, for a panel
-   where a black pixel draws no power. Both the page and the surfaces go to
-   #000; the borders are lifted a step so the panes stay distinguishable without
-   a fill to read them against. */
-:root[data-theme="oled"] {
-  /* Every surface is the page: charcoal panels on a black page is a dark theme
-     with a black margin, not an OLED one. Structure is carried by the borders
-     and by hover, which are the two things that were already doing the work. */
   --bg: #000000;
   --surface-solid: #000000;
   --bg-alt: #000000;

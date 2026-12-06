@@ -88,6 +88,24 @@ check("text hits rank below name hits", withText[0].score < (searchFeeds("verge"
 const both = searchFeeds("verge", groups, { f4: { posts: [{ id: "p", title: "x", text: "verge" }] } });
 check("a feed matching both ways appears once", both.filter((hit) => hit.feed.id === "f4").length === 1);
 check("and is credited to its name", both[0].via === "title");
+check("…and still carries the post that matched", both[0].posts?.length === 1 && both[0].posts[0].id === "p");
+
+// Every matched post is a row of its own, not one representative per feed.
+const many = searchFeeds("folding", groups, {
+  f4: {
+    posts: [
+      { id: "p1", title: "Phones reviewed", text: "we tested the new folding screen" },
+      { id: "p2", title: "Tablets", text: "nothing to see" },
+      { id: "p3", title: "The folding decade", text: "a hinge, again" },
+    ],
+  },
+});
+check("all matching posts are kept", many[0].posts?.length === 2, String(many[0].posts?.length));
+check("each carries its own id", many[0].posts?.map((post) => post.id).join(",") === "p1,p3");
+check("a body match carries the line", (many[0].posts?.[0].snippet ?? "").includes("folding"));
+check("a title match has no line to quote", many[0].posts?.[1].snippet === null);
+check("the first post still names the hit", many[0].postTitle === "Phones reviewed");
+check("a feed with no matching post has no rows", searchFeeds("ars", groups, textIndex)[0].posts === undefined);
 
 const typo = searchFeeds("technca", groups);
 check("a fuzzy typo still finds the feed", typo.length === 1 && typo[0].feed.id === "f3", JSON.stringify(typo.map((h) => h.feed.id)));

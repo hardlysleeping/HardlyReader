@@ -51,6 +51,9 @@ pub fn run() {
             // Whether a sheet exists here at all, so the page asks once instead
             // of treating every platform's refusal as a failure to report.
             share::share_available,
+            // The picture half of the same crossing: add one image to the
+            // phone's photo library, with an answer rather than a sheet.
+            share::save_photo,
             // The session token: out of the page's storage and into the shell's
             // own, one file per account, owner-only (`lib/secrets` on the page
             // side, `secrets.rs` here). Registered everywhere so the page has one

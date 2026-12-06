@@ -247,9 +247,9 @@
   /**
    * The colour the page is right now: the theme's, or whichever mode is showing.
    *
-   * The swatch under it is a lie otherwise — on OLED the page is black, and a
-   * swatch reading the dark mode's charcoal is the one place the difference
-   * would be invisible.
+   * The swatch under it is a lie otherwise — the dark page is black, and a
+   * swatch reading a lighter grey is the one place the difference would be
+   * invisible.
    */
   function pageColour(): string {
     if (theme.current.bg !== null) return theme.current.bg;
