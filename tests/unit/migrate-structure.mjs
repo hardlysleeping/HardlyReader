@@ -76,6 +76,30 @@ const twoLabels = captureStructure([sub("feed/https://g.example/rss", "https://g
 check("a feed in two categories keeps the first", twoLabels.feeds["https://g.example/rss"].folder === "News");
 check("both folders exist for the other feeds' sake", Object.keys(twoLabels.folders).length === 1);
 
+const numbered = captureStructure(
+  [
+    sub("feed/50", "https://n.example/rss", "Numbered", ["News"]),
+    sub("feed/51", "", "Nameless", ["News"]),
+    sub("feed/https://m.example/rss", "", "From the id", []),
+  ],
+  stamp,
+);
+check(
+  "the adapter's numeric id falls back to the url",
+  numbered.feeds["https://n.example/rss"] !== undefined,
+  JSON.stringify(Object.keys(numbered.feeds)),
+);
+check("an id that is a url still wins", numbered.feeds["https://m.example/rss"] !== undefined);
+check(
+  "a row with no address is counted, not subscribed",
+  numbered.skipped.length === 1 && numbered.skipped[0].count === 1,
+  JSON.stringify(numbered.skipped),
+);
+check(
+  "and a bare number never becomes a feed key",
+  numbered.feeds["50"] === undefined && numbered.feeds["feed/50"] === undefined,
+);
+
 /* --- the addresses ------------------------------------------------------- */
 
 const poller = captureStructure(

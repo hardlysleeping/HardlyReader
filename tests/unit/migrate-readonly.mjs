@@ -39,7 +39,15 @@ const files = ["src/api/migrate.ts", "src/api/migrate-source.ts"].map((path) => 
 /** Everything a read of a GReader/adapter server is allowed to import. */
 const ALLOWED = {
   "./freshrss": new Set(["getStreamContents", "isStarred", "listSubscriptions", "listTags", "STATE_STARRED"]),
-  "./hardlyread": new Set(["getApiState", "getState", "getPositions", "getPreferences", "isRouteMissing", "ApiError"]),
+  "./hardlyread": new Set([
+    "getApiState",
+    "getApiSubscriptions",
+    "getState",
+    "getPositions",
+    "getPreferences",
+    "isRouteMissing",
+    "ApiError",
+  ]),
   "./migrate": new Set([
     "captureArrangement",
     "captureStars",

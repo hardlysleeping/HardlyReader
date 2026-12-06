@@ -15,6 +15,7 @@ not the one being read.
 | | |
 |---|---|
 | Feeds and folders | the subscription list, keyed by URL; the first category label is the folder |
+| Which list | the **adapter's** `/v1/subscriptions`, not GReader's — see below |
 | The arrangement | hidden categories, pins, both views, the indent, and the two orders |
 | Preferences | the settings document, whole |
 | Stars | the starred stream, walked to the end (`MAX_PAGES`) |
@@ -28,11 +29,26 @@ It is a stranger to this library: it knows the server's shape, not when the read
 anything here, so it fills what is missing and never outranks an edit made on this device. That is
 also why running the copy twice changes nothing the second time.
 
+## Two things only a live server says
+
+**GReader's list is not the library.** `subscription/list` stops at `priority -10`, and Hidden
+Categories puts a feed there while its category is hidden: on the owner's server GReader answers
+**226** feeds and the adapter answers **1,274**. A copy built on GReader silently drops everything
+the reader had hidden — 1,048 feeds — and then copies the arrangement for categories whose feeds are
+not there. So the adapter's `/v1/subscriptions` is the source when it answers, and GReader is only the
+fallback for a server without one.
+
+**An id is not always an address.** GReader sends `feed/https://…`; the adapter sends `feed/50` and
+puts the URL in `url`. A copy that trusts the id subscribes `"50"` — which the store refuses, aborting
+the whole run halfway through. `feedUrlOf` takes the id when it is a web address and falls back to
+`url`, and a row with neither is counted in `skipped` rather than thrown at.
+
 ## The addresses that do not work
 
-A server can reach feeds no device can. The owner's library has **865 of 1,274** feeds subscribed at
-`http://pol-ler:8088/feed/N` — a Docker container name FreshRSS resolves because the two containers
-share `pol-ler_pol-ler-network`. A phone cannot resolve it, and neither can a desktop.
+A server can reach feeds no device can. Measured on the owner's library (2026-12-05): **867** feeds
+are subscribed at `http://pol-ler:8088/feed/N` — a Docker container name FreshRSS resolves because the
+two containers share `pol-ler_pol-ler-network` — and a further **10** at `172.19.0.1`, the bridge
+gateway, which resolves nowhere either. A phone cannot resolve them, and neither can a desktop.
 
 So the plan lists every such feed (`hostLooksLocal`: a single-label host, a private address, or
 `localhost`) and asks for the address it should use from here (`HostMap`). A rewrite is keyed by
