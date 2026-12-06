@@ -110,17 +110,28 @@ function fakeServer(pages = [[starItem("tag:example/1"), starItem("tag:example/2
 
 const prefs = () => ({ local: emptyPrefs(), adopt: () => {} });
 
-async function run(transport, store) {
+async function run(transport, store, prefsOverride) {
   return migrateFromServer({
     session,
     transport,
     tier: "stars",
     hostMap: {},
     store,
-    prefs: prefs(),
+    prefs: prefsOverride ?? prefs(),
     device: "device-test",
   });
 }
+
+const EMPTY_SIDEBAR = {
+  hidden: [],
+  hiddenView: "hidden",
+  pins: [],
+  pinFeeds: [],
+  pinView: "all",
+  indentPx: null,
+  feedOrder: [],
+  categoryOrder: [],
+};
 
 /* --- the first copy ------------------------------------------------------ */
 
@@ -162,6 +173,38 @@ check("a second copy adds no feeds", second.applied.feedsAdded.length === 0, JSO
 check("a second copy adds no folders", second.applied.foldersAdded.length === 0);
 check("a second copy knows every feed", second.plan.feedsKnown === 3);
 check("and proposes none", second.plan.feedsToAdd.length === 0);
+
+/* --- an arrangement that says nothing is filled ------------------------- */
+
+const adopted = [];
+const blank = {
+  local: emptyPrefs(),
+  adopt() {},
+  sidebar: { local: { ...EMPTY_SIDEBAR }, adopt: (doc) => adopted.push(doc) },
+};
+await run(fakeServer(), new LocalStore(new MemoryDatabase()), blank);
+check("a copy fills an empty arrangement", adopted.length >= 1, String(adopted.length));
+check("with the hidden set the server had", adopted[adopted.length - 1]?.hidden.join() === "Celeb", JSON.stringify(adopted[adopted.length - 1]?.hidden));
+check("and the indent", adopted[adopted.length - 1]?.indentPx === 15);
+check(
+  "and it carries no stamp of its own",
+  adopted.length > 0 &&
+    adopted[adopted.length - 1].at === undefined &&
+    adopted[adopted.length - 1].by === undefined,
+  JSON.stringify(adopted[adopted.length - 1]),
+);
+
+const kept = [];
+const arranged = {
+  local: emptyPrefs(),
+  adopt() {},
+  sidebar: {
+    local: { ...EMPTY_SIDEBAR, hidden: ["Old"], pins: ["Old pin"] },
+    adopt: (doc) => kept.push(doc),
+  },
+};
+await run(fakeServer(), new LocalStore(new MemoryDatabase()), arranged);
+check("an arrangement that says something is left alone", kept.length === 0, JSON.stringify(kept));
 
 /* --- a server with no adapter ------------------------------------------- */
 
