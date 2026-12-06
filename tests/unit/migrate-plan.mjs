@@ -32,6 +32,7 @@ const captureOf = (subs, hostMap = {}) => {
   capture.source.feeds = Object.keys(structure.feeds).length;
   capture.source.folders = Object.keys(structure.folders).length;
   capture.source.adapter = false;
+  capture.source.feedsFrom = "greader";
   capture.rewrites = structure.rewrites;
   capture.unreachable = structure.unreachable;
   return capture;
@@ -98,6 +99,7 @@ check(
 
 const withSkips = captureOf([sub("https://e.example/rss")]);
 withSkips.source.adapter = true;
+withSkips.source.feedsFrom = "adapter";
 withSkips.skipped.push({ reason: "feed positions this library has no row for", count: 3 });
 const skippedPlan = planMigration(withSkips, local);
 check(

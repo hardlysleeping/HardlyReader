@@ -19,9 +19,10 @@ import {
   STATE_STARRED,
   type Session,
   type StreamItem,
+  type Subscription,
   type Transport,
 } from "./freshrss";
-import { getApiState, getPositions, getPreferences } from "./hardlyread";
+import { getApiSubscriptions, getApiState, getPositions, getPreferences } from "./hardlyread";
 import {
   captureArrangement,
   captureStars,
@@ -122,11 +123,6 @@ export async function readCapture(run: MigrationRun): Promise<MigrationCapture> 
   const skipped: MigrationSkipped[] = [];
   const problems: string[] = [];
 
-  onProgress?.("feeds", 0, 1);
-  const subs = await listSubscriptions(transport, session);
-  const structure = captureStructure(subs, stamp, hostMap);
-  onProgress?.("feeds", 1, 1);
-
   onProgress?.("arrangement", 0, 1);
   let state: ApiState | null = null;
   let positions: Positions | null = null;
@@ -150,6 +146,27 @@ export async function readCapture(run: MigrationRun): Promise<MigrationCapture> 
   const arrangement = captureArrangement({ state, positions, prefs, stamp });
   skipped.push(...arrangement.skipped);
   onProgress?.("arrangement", 1, 1);
+
+  // The whole library, not the part GReader is willing to name. `subscription/list`
+  // stops at priority -10, which is exactly where Hidden Categories puts a feed, so
+  // it answers with the visible 226 of the owner's 1,274. The adapter's route is the
+  // same list with nothing dropped; a server without one falls back to GReader.
+  onProgress?.("feeds", 0, 1);
+  let subs: Subscription[] = [];
+  let feedsFrom: "adapter" | "greader" = "greader";
+  if (state !== null) {
+    try {
+      subs = (await getApiSubscriptions(transport, session)).subscriptions;
+      feedsFrom = "adapter";
+    } catch {
+      subs = await listSubscriptions(transport, session);
+    }
+  } else {
+    subs = await listSubscriptions(transport, session);
+  }
+  const structure = captureStructure(subs, stamp, hostMap);
+  skipped.push(...structure.skipped);
+  onProgress?.("feeds", 1, 1);
 
   let marks: SyncSnapshot["marks"] = {};
   let stars = 0;
@@ -191,6 +208,7 @@ export async function readCapture(run: MigrationRun): Promise<MigrationCapture> 
       starPages,
       indentPx: arrangement.sidebar?.indentPx ?? null,
       adapter,
+      feedsFrom,
     },
     skipped,
     rewrites: structure.rewrites,

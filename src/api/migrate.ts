@@ -92,6 +92,16 @@ export interface MigrationSource {
   indentPx: number | null;
   /** False when the server has no `/v1/*` routes: feeds and nothing else. */
   adapter: boolean;
+  /**
+   * Which list the feeds came from.
+   *
+   * GReader's own subscription list stops at priority -10, and Hidden Categories
+   * puts a feed there while its category is hidden — so on the owner's server
+   * GReader says 226 feeds and the adapter says 1,274. `adapter` here means the
+   * copy saw the whole library, hidden rows included, and can reproduce the
+   * arrangement instead of copying only what was on screen.
+   */
+  feedsFrom: "adapter" | "greader";
 }
 
 /** Something the copy could not carry, and why, with a count so it can be summed. */
@@ -215,6 +225,7 @@ export function emptyCapture(device = "", writtenAt = 0): MigrationCapture {
       starPages: 0,
       indentPx: null,
       adapter: false,
+      feedsFrom: "greader",
     },
     skipped: [],
     rewrites: [],
@@ -285,11 +296,34 @@ export function rewriteUrl(url: string, hostMap: HostMap): string | null {
   return null;
 }
 
-/** A feed's URL, from the GReader id or the `url` field, prefix stripped once. */
-function feedUrlOf(sub: Subscription): string {
+/**
+ * A feed's address, or null when the server did not name one.
+ *
+ * GReader puts the URL in the id (`feed/https://…`), and the adapter puts a
+ * *number* there (`feed/50`) with the address in `url` — measured against a live
+ * server, 2026-12-05. So the id is used when what follows `feed/` is an absolute
+ * address, and `url` is the fallback. A row with neither is dropped rather than
+ * subscribed as a bare id, which the store refuses anyway ("50" is not a web
+ * address) and which would abort the whole copy halfway through.
+ */
+function feedUrlOf(sub: Subscription): string | null {
   const id = typeof sub.id === "string" ? sub.id.trim() : "";
-  if (id.startsWith("feed/")) return id.slice("feed/".length).trim();
-  return typeof sub.url === "string" ? sub.url.trim() : "";
+  const fromId = id.startsWith("feed/") ? id.slice("feed/".length).trim() : "";
+  if (isWebAddress(fromId)) return fromId;
+  const fromUrl = typeof sub.url === "string" ? sub.url.trim() : "";
+  if (isWebAddress(fromUrl)) return fromUrl;
+  return null;
+}
+
+/** http(s) and absolute: what the local store will accept as a subscription. */
+function isWebAddress(value: string): boolean {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A feed's folder: the first non-empty category label, because the local model holds one. */
@@ -308,6 +342,8 @@ export interface StructureCapture {
   rewrites: { from: string; to: string }[];
   /** Feed URLs as the server spells them whose host cannot resolve off its network. */
   unreachable: string[];
+  /** Rows the server listed without an address this device could subscribe to. */
+  skipped: MigrationSkipped[];
 }
 
 /**
@@ -326,10 +362,15 @@ export function captureStructure(
   const folders: SyncSnapshot["folders"] = {};
   const rewrites: { from: string; to: string }[] = [];
   const unreachable: string[] = [];
+  const skipped: MigrationSkipped[] = [];
+  let nameless = 0;
 
   for (const sub of subs) {
     const asServerHasIt = feedUrlOf(sub);
-    if (asServerHasIt === "") continue;
+    if (asServerHasIt === null) {
+      nameless += 1;
+      continue;
+    }
     const rewritten = rewriteUrl(asServerHasIt, hostMap);
     const url = rewritten ?? asServerHasIt;
     if (rewritten !== null && rewritten !== asServerHasIt) {
@@ -354,7 +395,10 @@ export function captureStructure(
     };
   }
 
-  return { feeds, folders, rewrites, unreachable };
+  if (nameless > 0) {
+    skipped.push({ reason: "subscriptions the server listed without a web address", count: nameless });
+  }
+  return { feeds, folders, rewrites, unreachable, skipped };
 }
 
 /* ---------------------------------------------------------------------------
@@ -547,6 +591,12 @@ export function planMigration(capture: MigrationCapture, local: SyncSnapshot): M
     warnings.push(
       `${capture.source.stars} starred article${capture.source.stars === 1 ? "" : "s"} travel as stars. ` +
         "A star whose article is not on this device yet is skipped and counted, not invented.",
+    );
+  }
+  if (capture.source.feedsFrom === "adapter") {
+    warnings.push(
+      "The feed list came from the Hardly Read adapter, so feeds inside hidden categories are " +
+        "included and their categories travel as hidden.",
     );
   }
   if (!capture.source.adapter) {

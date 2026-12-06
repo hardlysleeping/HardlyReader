@@ -54,10 +54,48 @@ const subs = [
 const starItem = (id) => ({ id, title: id, categories: ["user/-/state/com.google/starred"] });
 
 const requests = [];
-function fakeServer(pages = [[starItem("tag:example/1"), starItem("tag:example/2")]]) {
+function fakeServer(pages = [[starItem("tag:example/1"), starItem("tag:example/2")]], options = {}) {
   return async (input) => {
     const url = String(input);
     requests.push(url);
+    if (url.includes("/misc.php/") && url.includes("/subscriptions")) {
+      // The adapter's list: the visible feeds, plus one a hidden category owns.
+      return json({
+        subscriptions: [
+          ...subs,
+          {
+            id: "feed/https://hidden.example/rss",
+            url: "https://hidden.example/rss",
+            title: "Hidden",
+            categories: [{ id: "user/-/label/Celeb", label: "Celeb" }],
+          },
+        ],
+        counts: [],
+      });
+    }
+    if (url.includes("/misc.php/") && url.includes("/state")) {
+      if (options.adapter === false) return notFound();
+      return json({
+        apiVersion: 2,
+        hiddenCategories: {
+          available: true,
+          mode: "strict",
+          view: "hidden",
+          effectiveView: "hidden",
+          hiddenIds: [2],
+          locked: false,
+          hasPasscode: false,
+          categories: [
+            { id: 1, name: "News", hidden: false },
+            { id: 2, name: "Celeb", hidden: true },
+          ],
+        },
+        favorites: { available: true, view: "all", ids: [], categories: [] },
+        sidebarIndent: { available: true, px: 15, max: 60 },
+        peopleAvailable: false,
+      });
+    }
+    if (url.includes("/misc.php/")) return notFound();
     if (url.includes("/subscription/list")) return json({ subscriptions: subs });
     if (url.includes("/state/com.google/starred")) {
       const page = requests.filter((u) => u.includes("/state/com.google/starred")).length - 1;
@@ -89,16 +127,23 @@ async function run(transport, store) {
 const store = new LocalStore(new MemoryDatabase());
 const first = await run(fakeServer(), store);
 
-check("the plan proposes both feeds", first.plan.feedsToAdd.length === 2, JSON.stringify(first.plan.feedsToAdd));
-check("both feeds landed", first.applied.feedsAdded.length === 2, JSON.stringify(first.applied.feedsAdded));
-check("the folder landed", first.applied.foldersAdded.join() === "News", JSON.stringify(first.applied.foldersAdded));
-check("the server said nothing about the arrangement", first.capture.snapshot.sidebar === null);
-check("a server without an adapter is reported as such", first.capture.source.adapter === false);
 check(
-  "and the preview says only feeds and folders travel",
-  first.plan.warnings.some((w) => /no HardlyReader adapter/.test(w)),
+  "the adapter's list is what a copy takes (hidden rows included)",
+  first.capture.source.feedsFrom === "adapter" && first.capture.source.feeds === 3,
+  `${first.capture.source.feedsFrom}:${first.capture.source.feeds}`,
 );
-check("the store really holds the feeds", (await store.feeds()).length === 2);
+check("the plan proposes all three", first.plan.feedsToAdd.length === 3, JSON.stringify(first.plan.feedsToAdd));
+check("all three landed", first.applied.feedsAdded.length === 3, JSON.stringify(first.applied.feedsAdded));
+check("both folders landed", first.applied.foldersAdded.sort().join() === "Celeb,News", JSON.stringify(first.applied.foldersAdded));
+check("the arrangement travelled", first.capture.snapshot.sidebar?.hidden.join() === "Celeb");
+check("the indent travelled", first.capture.snapshot.sidebar?.indentPx === 15);
+check("an adapter is reported as such", first.capture.source.adapter === true);
+check(
+  "and the preview says hidden rows came along",
+  first.plan.warnings.some((w) => /hidden categories are/.test(w)),
+  JSON.stringify(first.plan.warnings),
+);
+check("the store really holds every feed", (await store.feeds()).length === 3);
 
 check("both stars were read", first.capture.source.stars === 2);
 check("no star could land, because no article is here", first.applied.marksApplied === 0);
@@ -115,8 +160,20 @@ requests.length = 0;
 const second = await run(fakeServer(), store);
 check("a second copy adds no feeds", second.applied.feedsAdded.length === 0, JSON.stringify(second.applied.feedsAdded));
 check("a second copy adds no folders", second.applied.foldersAdded.length === 0);
-check("a second copy knows both feeds", second.plan.feedsKnown === 2);
+check("a second copy knows every feed", second.plan.feedsKnown === 3);
 check("and proposes none", second.plan.feedsToAdd.length === 0);
+
+/* --- a server with no adapter ------------------------------------------- */
+
+const bare = await run(fakeServer([], { adapter: false }), new LocalStore(new MemoryDatabase()));
+check("a server without an adapter is reported as such", bare.capture.source.adapter === false);
+check("and its feeds come from GReader", bare.capture.source.feedsFrom === "greader");
+check("which is the smaller list", bare.capture.source.feeds === 2, String(bare.capture.source.feeds));
+check("the arrangement stays unsaid", bare.capture.snapshot.sidebar === null);
+check(
+  "and the preview says only feeds and folders travel",
+  bare.plan.warnings.some((w) => /no HardlyReader adapter/.test(w)),
+);
 
 /* --- the starred walk --------------------------------------------------- */
 
