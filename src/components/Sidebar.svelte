@@ -2187,12 +2187,16 @@
     overflow: hidden;
     font-size: 10.5px;
     line-height: 1.3;
-    /* Low: the words sit just above the glass, and only the strip under the
-       home indicator is left to it. Centred, because a row of two counts is not
-       a list and the left edge is not where it belongs. The side padding is the
-       same on both sides, so "closer to the edge" can only ever mean "the line
-       was too wide". */
-    padding: 3px 10px max(2px, calc(var(--safe-bottom) - 26px));
+    /* The row clears the home indicator, it does not sit in it.
+       It used to spend most of the inset (`safe - 26px`), so the hairline and
+       the words landed in the curve at the bottom of the glass — the owner's
+       report was that the line "cuts into the curve and looks bad". The inset
+       is what the system reserved and has nothing of the app in it, so the whole
+       row is lifted by it plus its own 3px: the line then sits on the flat part
+       of the screen and the strip below is the one iOS owns. Centred, because a
+       row of two counts is not a list and the left edge is not where it
+       belongs; the side padding is the same on both sides. */
+    padding: 3px 10px calc(var(--safe-bottom) + 3px);
     border-top: 1px solid var(--edge-soft);
   }
 

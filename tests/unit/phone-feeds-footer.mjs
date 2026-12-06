@@ -324,5 +324,28 @@ const app = read("src/app.css");
   );
 }
 
+// ---------------------------------------------------------------------------
+// The counts row and the home indicator
+// ---------------------------------------------------------------------------
+
+// The owner's report: the line under the tree "cuts into the curve and looks
+// bad". The inset is the strip iOS reserves at the bottom of the glass; a row
+// drawn there is drawn under the home indicator. The row used to spend most of
+// the inset (`safe - 26px`), which put its hairline and its words in the curve.
+{
+  const sidebarCss = read("src/components/Sidebar.svelte");
+  const phoneStatus = ruleBody(sidebarCss, ':global(html[data-device="phone"]) .status', "Sidebar.svelte");
+  check(
+    "the phone counts row is lifted by the whole safe-area inset",
+    /padding:\s*3px 10px calc\(var\(--safe-bottom\) \+ 3px\)/.test(phoneStatus),
+    phoneStatus.trim().slice(0, 120),
+  );
+  check(
+    "and no longer spends the inset on itself",
+    !/- \d+px\)/.test(phoneStatus),
+    phoneStatus.trim().slice(0, 120),
+  );
+}
+
 console.log(`${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);
