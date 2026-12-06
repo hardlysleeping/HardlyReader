@@ -32,6 +32,7 @@
 import type { Session, StreamItem, Subscription, Tag, Transport } from "./freshrss";
 import type { ApiState, HiddenCategoriesState, FavoritesState, SidebarIndentState } from "./hardlyread";
 import type { Positions } from "../lib/positions";
+import type { SidebarDoc } from "../lib/sidebar-doc";
 import type { PrefsDoc } from "../lib/prefs-sync";
 import { emptyPrefs } from "../lib/prefs-sync";
 import type { ApplyReport, SyncSnapshot, RecordStamp, SyncedMark } from "./local/sync";
@@ -187,6 +188,28 @@ export const MIGRATION_UNSUPPORTED: readonly string[] = [
   "CrossSite people, pol-ler scraper definitions and person-category rules have no local equivalent.",
   "Feed priorities the server enforces are not copied; only the hidden set is.",
 ];
+
+/**
+ * True when a device's arrangement says nothing.
+ *
+ * The engine's merge compares stamps, and a reader's own arrangement is always
+ * stamped *now* — `sidebarDoc()` returns a document whether or not anything was
+ * ever arranged. So a copy stamped second one can never win an argument with an
+ * empty one, and the hidden set, the pins and the indent would be captured,
+ * reported and then dropped. That is what this predicate is for: an arrangement
+ * with nothing in it is not an opinion, and a copy may fill it.
+ */
+export function sidebarIsEmpty(doc: SidebarDoc | null): boolean {
+  if (doc === null) return true;
+  return (
+    doc.hidden.length === 0 &&
+    doc.pins.length === 0 &&
+    doc.pinFeeds.length === 0 &&
+    doc.indentPx === null &&
+    doc.feedOrder.length === 0 &&
+    doc.categoryOrder.length === 0
+  );
+}
 
 /** One line for the panel: what the number of feeds means, in plain words. */
 export function describeMigration(plan: MigrationPlan): string {

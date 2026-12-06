@@ -24,6 +24,13 @@ not the one being read.
 | CrossSite people, pol-ler scraper definitions, person-category rules | no local equivalent; a second authority would be worse than none |
 | Feed priorities the server enforces | not copied; only the hidden set is |
 
+The arrangement has one exception to the stamp rule below, and it is the reason the rule needed one:
+a reader's own sidebar is stamped *now* even when it holds nothing (`sidebarDoc()` always returns a
+document), so a copy stamped second one could never win. `sidebarIsEmpty` decides the case — an
+arrangement with no hidden set, no pins, no indent and no orders is not an opinion — and the copy
+adopts its own only into one of those. An arrangement that says something is left exactly as it is,
+and the preview does not pretend otherwise.
+
 A copy stamps its records at **second one** (`MIGRATION_STAMP_AT`) rather than at the current second.
 It is a stranger to this library: it knows the server's shape, not when the reader last touched
 anything here, so it fills what is missing and never outranks an edit made on this device. That is

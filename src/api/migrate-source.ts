@@ -27,6 +27,7 @@ import {
   captureArrangement,
   captureStars,
   captureStructure,
+  sidebarIsEmpty,
   MIGRATION_STAMP_AT,
   planMigration,
   type MigrationCapture,
@@ -46,6 +47,8 @@ import {
   type SyncPrefs,
   type SyncSnapshot,
 } from "./local/sync";
+import type { SidebarDoc } from "../lib/sidebar-doc";
+import type { RecordStamp } from "./local/sync";
 import type { LocalStore } from "./local/store";
 
 /** Where a copy has got to, for the progress line. */
@@ -222,6 +225,21 @@ function arrangementsHidden(sidebar: SyncSnapshot["sidebar"]): number {
   return sidebar?.hidden.length ?? 0;
 }
 
+/**
+ * The arrangement without the stamp it travelled with.
+ *
+ * The stamp belongs to the document, not to what the reader arranged: adopting it
+ * would put this copy's second and name into the device's own state, where the
+ * next build would carry it out as though the reader had written it.
+ */
+function arrangementOf(record: SyncSnapshot["sidebar"]): SidebarDoc {
+  const doc = { ...(record as unknown as SidebarDoc & Partial<RecordStamp>) };
+  delete doc.at;
+  delete doc.rev;
+  delete doc.by;
+  return doc as SidebarDoc;
+}
+
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -260,6 +278,14 @@ export async function applyCapture(run: MigrationRun, capture: MigrationCapture)
 
   run.onProgress?.("merge", 0, 1);
   const merged = await integrateSnapshot(source, local, capture.snapshot);
+  // The engine's merge orders records by their stamps, and a device's own
+  // arrangement is always stamped now even when it holds nothing. So the copy
+  // fills an arrangement that says nothing — once, here, at the one place that
+  // knows the copy is an explicit act — and leaves one that says something.
+  const localSidebar = run.prefs.sidebar?.local ?? null;
+  if (capture.snapshot.sidebar !== null && sidebarIsEmpty(localSidebar)) {
+    run.prefs.sidebar?.adopt(arrangementOf(capture.snapshot.sidebar));
+  }
   run.onProgress?.("merge", 1, 1);
 
   return {
