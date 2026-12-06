@@ -88,6 +88,7 @@ import {
 import { AccountRegistry } from "../api/registry";
 import { AccountAggregate, splitId, type AccountFailure } from "../api/aggregate";
 import { countFeeds, groupFeedList, type FeedGroup } from "../lib/feed-groups";
+import { readingListOrder } from "../lib/reading-list";
 import { readAccountValue, writeAccountValue, type AccountIdentity } from "../lib/account-key";
 import {
   clearApiSnapshot,
@@ -1100,7 +1101,64 @@ export class ReaderState {
    * the list is not showing.
    */
   get listItems(): StreamItem[] {
-    return filterByAuthor(filterItems(this.items, reading.articleFilter), this.authorFilter);
+    const base = filterByAuthor(filterItems(this.items, reading.articleFilter), this.authorFilter);
+    if (this.activeStream !== READING_LIST) return base;
+    return readingListOrder(base.filter((item) => this.readingListShows(item)));
+  }
+
+  /**
+   * The merged column's sections, with the reading list's own rule applied.
+   *
+   * The list view draws account sections rather than `listItems` when more than
+   * one account is merged, so the same visibility and ordering has to reach
+   * them or the two views would answer differently about the same list.
+   */
+  get listSections(): { key: string; label: string; items: StreamItem[] }[] {
+    if (this.activeStream !== READING_LIST) return this.mergedSections;
+    return this.mergedSections
+      .map((section) => ({
+        ...section,
+        items: readingListOrder(section.items.filter((item) => this.readingListShows(item))),
+      }))
+      // An account whose every feed is hidden out of the sidebar is not a part
+      // of this list; a heading with nothing under it would say it was.
+      .filter((section, index) => section.items.length > 0 || this.mergedSections[index].items.length === 0);
+  }
+
+  /**
+   * Whether the reading list may carry this post.
+   *
+   * The list is every post on the account; the sidebar is what the reader says
+   * they are looking at. A category hidden, a pin view that leaves its feeds
+   * out, a feed that is no longer subscribed — the posts are still in the
+   * stream, and showing them under a tree that says those feeds are not there
+   * is the list contradicting itself. So a post is kept only when its feed is
+   * one the sidebar is drawing.
+   *
+   * Two guards, both about not being cleverer than the data:
+   *
+   * - Nothing is filtered until the sidebar's own rows have been read. The
+   *   subscription list arrives after the first page, and filtering against an
+   *   empty set would blank the list for as long as that takes.
+   * - A row from another account is that account's, not this one's. A merged
+   *   column carries one slug in the composed id, and that account's sidebar
+   *   (already read for the merge) is the authority on what it is showing. It
+   *   has no hidden/pin state here — that state belongs to the focused
+   *   account — so its feeds are taken as shown rather than guessed at.
+   *
+   * A post that names no feed at all is kept: a stream that cannot be placed is
+   * not a stream that was hidden.
+   */
+  private readingListShows(item: StreamItem): boolean {
+    if (this.subscriptions.length === 0) return true;
+    const feedId = item.origin?.streamId;
+    if (feedId === undefined || feedId === "") return true;
+    if (this.categories.some((group) => group.feeds.some((feed) => feed.id === feedId))) return true;
+    const slug = splitId(item.id)?.slug;
+    if (slug === undefined) return false;
+    const other = this.accountSidebars[slug];
+    if (other === undefined) return false;
+    return other.categories.some((group) => group.feeds.some((feed) => feed.id === feedId));
   }
 
   /**

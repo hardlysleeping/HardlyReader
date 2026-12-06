@@ -174,6 +174,7 @@ function buildReaderModule() {
     .replaceAll('"../lib/marks"', JSON.stringify(absolute("src/lib/marks.ts")))
     .replaceAll('"../api/aggregate"', JSON.stringify(absolute("src/api/aggregate.ts")))
     .replaceAll('"../lib/feed-groups"', JSON.stringify(absolute("src/lib/feed-groups.ts")))
+    .replaceAll('"../lib/reading-list"', JSON.stringify(absolute("src/lib/reading-list.ts")))
     .replaceAll('"../api/registry"', JSON.stringify(absolute("src/api/registry.ts")));
 }
 

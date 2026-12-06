@@ -350,15 +350,16 @@ check(
     /const width = fittedWidth\(\s*\{ width: img\.naturalWidth, height: img\.naturalHeight \},/.test(pane),
 );
 check(
-  "a fitted picture is centred on the pane, not on the prose column",
-  /img\.style\.marginInline = phone \? "auto" : `calc\(\(100% - \$\{width\}px\) \/ 2\)`;/.test(pane),
+  "a fitted picture is centred on its own box",
+  /img\.style\.marginInline = `calc\(\(100% - \$\{width\}px\) \/ 2\)`;/.test(pane),
 );
-// The phone's rule: the picture fits the box it sits in, so the prose and its
-// pictures share a left edge, and a picture already most of the way across the
-// frame is drawn all the way across it.
+// The phone's rule: the picture runs to the glass. It used to be fitted inside
+// the text column's margins, which left a band either side of every photograph
+// on the narrowest screen; a picture already most of the way across is drawn
+// all the way across, and the one inside the prose pulls the gutter back out.
 check(
-  "a phone fits the picture to its own container, not to the pane",
-  /const frame = phone\s*\n\s*\? \{ width: contentWidth\(img\) \?\? pageWidth, height: pageHeight \}/.test(pane),
+  "a phone frames a picture with the page, not the prose column",
+  /const phone = layout\.device === "phone";\s*\n\s*const frame = \{ width: pageWidth, height: pageHeight \};/.test(pane),
 );
 check(
   "and asks the fit to fill that container",

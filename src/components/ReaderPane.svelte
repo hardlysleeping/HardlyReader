@@ -214,15 +214,13 @@
     // file's own width instead is what drew a 684px comic 684px wide inside a
     // 390px pane and clipped it.
     if (pageWidth <= 0) return;
-    // A phone fits a picture inside the article's own margins, and the article's
-    // margins are what the text column has: a page bled to the edges of a 390px
-    // screen has no margin left to be inside of, and the prose and its pictures
-    // then start at two different places. Measured from the picture's own
-    // container, so it is the room it has rather than the room the pane has.
+    // The page is the frame, on every device. A phone used to fit inside the
+    // text column's margins instead, so a photograph and the prose under it
+    // started in the same place — the owner's call is the picture running to
+    // the glass: on a phone the column is narrow, and the air either side of a
+    // picture read as a picture that had failed to fill the screen.
     const phone = layout.device === "phone";
-    const frame = phone
-      ? { width: contentWidth(img) ?? pageWidth, height: pageHeight }
-      : { width: pageWidth, height: pageHeight };
+    const frame = { width: pageWidth, height: pageHeight };
     const width = fittedWidth(
       { width: img.naturalWidth, height: img.naturalHeight },
       frame,
@@ -234,25 +232,16 @@
     img.style.height = "auto";
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
-    // Centred in the column it belongs to on a phone; bled out of the 780px
-    // measure and centred on the pane everywhere else.
-    img.style.marginInline = phone ? "auto" : `calc((100% - ${width}px) / 2)`;
-  }
-
-  /**
-   * The width a picture has to work with, from its own container.
-   *
-   * The pane's width is the frame for a desktop picture, which is allowed to
-   * bleed past the 780px prose measure; a phone's pictures are not, so what they
-   * are fitted to is the box they sit in, less its padding.
-   */
-  function contentWidth(img: HTMLImageElement): number | null {
-    const box = img.parentElement;
-    if (box === null) return null;
-    const style = getComputedStyle(box);
-    const px = (value: string): number => Number.parseFloat(value) || 0;
-    const room = box.clientWidth - px(style.paddingLeft) - px(style.paddingRight);
-    return room > 0 ? Math.round(room) : null;
+    // The lead already spans the article; a picture inside the prose has to pull
+    // the column's gutter back out to reach the same edges. Everywhere else the
+    // picture bleeds out of the 780px measure and centres on the pane.
+    // Centred in its own box. A picture inside the prose is centred in the
+    // *text* box, which already sits inside the column's gutter — so a picture
+    // as wide as the page takes a negative margin of exactly one gutter on each
+    // side and lands on both edges, while a narrower one (kept short by the
+    // frame's height) stays in the middle of the screen. Both cases are the one
+    // sum, which is why a phone needs no rule of its own here.
+    img.style.marginInline = `calc((100% - ${width}px) / 2)`;
   }
 
   /** Fit every picture on the page, and keep fitting the ones still loading. */
@@ -1754,6 +1743,20 @@
   .icon:hover {
     background: var(--hover);
     color: var(--text);
+  }
+
+  /* A phone presses these with a thumb. The row's 28px marks were smaller than
+     every other control on the screen — the article's own bar is the only place
+     a phone has eleven of them in a line, and the row is 40px tall, so 34 fits
+     without raising the bar. The star keeps its own larger glyph; only the
+     letter-sized marks grow, so ★ does not shrink to match them. */
+  :global(html[data-device="phone"]) .toolbar.bottom .icon {
+    min-width: 34px;
+    height: 34px;
+  }
+
+  :global(html[data-device="phone"]) .toolbar.bottom .icon:not(.star) {
+    font-size: 15px;
   }
 
   /* The star is the one mark in this row drawn smaller than its own box: ★ at

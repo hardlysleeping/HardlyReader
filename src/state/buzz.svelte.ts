@@ -38,8 +38,13 @@ export interface BuzzFeed {
 const ALL = "*";
 
 export class BuzzState {
-  /** True while the sidebar's Buzz section is open and Pane 2 draws stories. */
+  /** True while Pane 2 draws stories. A feed picked inside a topic hands the
+   * pane to that feed without shutting the section — see `leaveStories`. */
   active = $state(false);
+  /** True while the sidebar's section is open, whether or not Pane 2 is
+   * showing stories. The ⚡ row collapses it; a feed tap inside a topic does
+   * not. */
+  sectionOpen = $state(false);
   /** The topic Pane 2 is narrowed to, or null for the whole window. */
   topicId = $state<string | null>(null);
   stories = $state<BuzzStory[]>([]);
@@ -138,6 +143,7 @@ export class BuzzState {
     // install; `load()` is the guarded one-shot that seeds them.
     topics.load();
     this.active = true;
+    this.sectionOpen = true;
     this.topicId = null;
     this.storyId = null;
     await this.#reload();
@@ -149,6 +155,7 @@ export class BuzzState {
     this.#abort = null;
     this.#generation += 1;
     this.active = false;
+    this.sectionOpen = false;
     this.topicId = null;
     this.storyId = null;
     this.stories = [];
@@ -156,9 +163,27 @@ export class BuzzState {
     this.error = null;
   }
 
+  /**
+   * A feed was picked from inside a topic.
+   *
+   * Pane 2 hands itself to that feed, but the section stays open where it is:
+   * the topics and the row that was unfolded are still there when the reader
+   * comes back, and pressing a topic puts the stories in front again. One
+   * boolean used to do both jobs, which is why the only feed tap inside Buzz
+   * collapsed the thing it was navigating from.
+   */
+  leaveStories(): void {
+    this.active = false;
+    this.storyId = null;
+  }
+
   /** A topic row: narrow to it, or back to everything with `null`. */
   async selectTopic(topicId: string | null): Promise<void> {
     if (this.topicId === topicId && this.stories.length > 0) return;
+    // Pressing a topic row is a request for stories, whichever mode the pane
+    // was left in by a feed tap.
+    this.active = true;
+    this.sectionOpen = true;
     this.topicId = topicId;
     this.storyId = null;
     if (this.#window.length === 0) await this.#reload();

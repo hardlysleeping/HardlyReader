@@ -446,7 +446,7 @@
   // More than one account in the column: each gets a heading, with its own months and
   // weeks under it. One account draws exactly what it always drew — the headings are
   // for telling accounts apart, and there is nothing to tell apart.
-  const sections = $derived(store.mergedSections);
+  const sections = $derived(store.listSections);
 
   const entries = $derived<Tabbed<StreamItem>[]>(
     view === "list"
@@ -3601,6 +3601,15 @@
     flex-direction: column;
     gap: 0;
     padding: 0;
+  }
+
+  /* A phone's cards run to the glass. The item itself carries no side padding,
+     but an unfolded feed's list is nested inside the sidebar and the tree's own
+     8px gutter (`.list.nested .items .item`) was holding the picture — and the
+     strip under it — off the left edge. The words keep their inset; the picture
+     is the card. */
+  :global(html[data-device="phone"]) .cards .item {
+    padding-inline: 0;
   }
 
   /**
