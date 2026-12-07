@@ -2,7 +2,7 @@ import {
   EFFORT_DEFAULT, EFFORT_HARD_MAX, EFFORT_HARD_MIN, EFFORT_MAX, EFFORT_MIN, PULL_CURVE,
   PULL_THRESHOLD, accumulate, clampEffort, curveAt, directionOf, effortForSwipePx, peekOf,
   progressOf, shouldAdvance, SWIPE_GAIN, swipePxFor, swipePull, swipeTravel, thresholdFor,
-  GESTURE_GAP_MS, isNewGesture,
+  GESTURE_GAP_MS, LIST_GESTURE_GAP_MS, isNewGesture,
   travelAt, travelFor, travelToAdvance, withinSlider,
 } from "../../src/lib/scroll-advance.ts";
 
@@ -261,9 +261,34 @@ check(
 const cards = readFileSync(new URL("../../src/components/ArticleList.svelte", import.meta.url), "utf8");
 check(
   "the cards column advances one adjacent item and blocks the burst tail",
-  /event\.preventDefault\(\);\s*if \(listStepSpent\) return;/.test(cards) &&
-    /const row = currentCard\(\);\s*if \(!row\) return;\s*listStepSpent = true;\s*stepCard\(direction\);/.test(cards) &&
-    /isNewGesture\(now, listWheelAt, GESTURE_GAP_MS\)/.test(cards),
+  /if \(listStepSpent\) \{\s*resetListPull\(\);\s*return;/.test(cards) &&
+    /stepCard\(direction\)/.test(cards) &&
+    /listPull = accumulate\(/.test(cards),
+);
+
+// The cards column asks the wheel's question in two places, and the window has
+// to match the gesture:
+//
+//   - A card that fits is turned by the notch, and a two-finger scroll sends its
+//     deltas as far apart as 450ms with the fingers still on the pad, so at
+//     GESTURE_GAP_MS every delta was a new gesture and ten deltas crossed ten
+//     cards — the owner's "I scroll the comics and it jumps days at a time".
+//     That one reads `LIST_GESTURE_GAP_MS`.
+//   - A pull past the end of a comic fills over many deltas of one push, exactly
+//     like the article pane's, so it reads the wheel's own `GESTURE_GAP_MS`.
+check("a slow scroll is still one gesture for a card that fits", LIST_GESTURE_GAP_MS > GESTURE_GAP_MS);
+check(
+  "...so deltas 450ms apart do not re-arm it",
+  isNewGesture(1000 + 450, 1000, LIST_GESTURE_GAP_MS) === false &&
+    isNewGesture(1000 + 180, 1000, LIST_GESTURE_GAP_MS) === false,
+);
+check(
+  "...while a hand that stopped and pushed again does",
+  isNewGesture(1000 + LIST_GESTURE_GAP_MS + 1, 1000, LIST_GESTURE_GAP_MS) === true,
+);
+check(
+  "...and a page's pull keeps the wheel's own gesture, like the article pane",
+  /tall \? GESTURE_GAP_MS : LIST_GESTURE_GAP_MS/.test(cards),
 );
 
 // The Aa panel the phone opens has the row; the desktop's does not, because a

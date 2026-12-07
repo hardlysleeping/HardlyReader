@@ -2,6 +2,7 @@
 mod base64;
 mod files;
 mod lan;
+mod secrets;
 mod share;
 mod sync;
 
@@ -21,6 +22,10 @@ pub fn run() {
         // migration, so the table definitions have exactly one home and the
         // unit suite can run the same `CREATE TABLE` text against real SQLite.
         .plugin(tauri_plugin_sql::Builder::default().build())
+        // `hardlyreader://subscribe?...`, from the phone's share extension. The
+        // scheme itself is declared in the generated Info.plist by the Codemagic
+        // workflow; this is the listener the page hears it on.
+        .plugin(tauri_plugin_deep_link::init())
         .manage(lan::LanState::default())
         .invoke_handler(tauri::generate_handler![
             lan::lan_start,
@@ -45,7 +50,18 @@ pub fn run() {
             share::share_file,
             // Whether a sheet exists here at all, so the page asks once instead
             // of treating every platform's refusal as a failure to report.
-            share::share_available
+            share::share_available,
+            // The picture half of the same crossing: add one image to the
+            // phone's photo library, with an answer rather than a sheet.
+            share::save_photo,
+            // The session token: out of the page's storage and into the shell's
+            // own, one file per account, owner-only (`lib/secrets` on the page
+            // side, `secrets.rs` here). Registered everywhere so the page has one
+            // name to call; a platform with no store answers an error and the
+            // page falls back to this device's storage and says so.
+            secrets::secret_get,
+            secrets::secret_set,
+            secrets::secret_delete
         ])
         // A window that is gone is not a server: closing the reader stops the
         // share rather than leaving a socket open behind a closed window.

@@ -247,9 +247,9 @@
   /**
    * The colour the page is right now: the theme's, or whichever mode is showing.
    *
-   * The swatch under it is a lie otherwise — on OLED the page is black, and a
-   * swatch reading the dark mode's charcoal is the one place the difference
-   * would be invisible.
+   * The swatch under it is a lie otherwise — the dark page is black, and a
+   * swatch reading a lighter grey is the one place the difference would be
+   * invisible.
    */
   function pageColour(): string {
     if (theme.current.bg !== null) return theme.current.bg;
@@ -261,6 +261,30 @@
       return dark ? PAGE_COLOURS.dark : PAGE_COLOURS.light;
     }
     return PAGE_COLOURS[mode];
+  }
+
+  /**
+   * The ink's colour as the swatch should show it.
+   *
+   * "From picture" has no hex of its own until the picture is decoded, so the
+   * swatch shows the accent — the colour the ground is drawn in until then.
+   */
+  function tintColour(): string {
+    const tint = theme.current.bgTint;
+    return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(tint) ? tint : theme.current.accent;
+  }
+
+  /**
+   * Pick a ground.
+   *
+   * Solid panels over a wash are a wash nobody can see, so choosing one also
+   * thins them — the Glass row moves with the click rather than the ground
+   * quietly doing nothing. Off puts nothing back: a reader who wants solid
+   * panels after this sets them themselves.
+   */
+  function setTexture(kind: "off" | "ink" | "paper"): void {
+    theme.set("bgTexture", kind);
+    if (kind !== "off" && !theme.current.bgGlass) theme.set("bgGlass", true);
   }
 
   /**
@@ -462,6 +486,50 @@
                 title="Remove the picture"
                 disabled={theme.current.bgImage === null}
                 onclick={() => theme.set("bgImage", null)}>Clear</button>
+            </span>
+          </div>
+          <div class="row bgrow">
+            <span class="key">Texture</span>
+            <div class="seg" role="group" aria-label="A drawn background instead of a picture">
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "off"}
+                aria-pressed={theme.current.bgTexture === "off"}
+                title="No drawn background"
+                onclick={() => setTexture("off")}>Off</button>
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "ink"}
+                aria-pressed={theme.current.bgTexture === "ink"}
+                title="A folded ink wash"
+                onclick={() => setTexture("ink")}>Ink</button>
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "paper"}
+                aria-pressed={theme.current.bgTexture === "paper"}
+                title="A flat tint with a mottle in it"
+                onclick={() => setTexture("paper")}>Paper</button>
+            </div>
+          </div>
+          <div class="row bgrow">
+            <span class="key">Tint</span>
+            <span class="pick">
+              <input
+                type="color"
+                value={tintColour()}
+                aria-label="Texture ink colour"
+                oninput={(event) => theme.set("bgTint", event.currentTarget.value)}
+              />
+              <button
+                class="mini"
+                title="Draw the ink in the accent colour"
+                disabled={theme.current.bgTint === "theme"}
+                onclick={() => theme.set("bgTint", "theme")}>Theme</button>
+              <button
+                class="mini"
+                title="Take the ink's colour from the picture"
+                disabled={theme.current.bgTint === "picture" || theme.current.bgImage === null}
+                onclick={() => theme.set("bgTint", "picture")}>Picture</button>
             </span>
           </div>
           <div class="row slider bgslider">
@@ -1268,6 +1336,11 @@
     color: var(--text);
   }
 
+  /* The settings gear in the window bar is this swatch. */
+  .swatch:active {
+    transform: scale(0.95);
+  }
+
   /* A gear, drawn rather than a coloured dot: the swatch said "theme", and this
      panel has grown past being the theme's own popover. */
   .gear {
@@ -1286,6 +1359,7 @@
      the header's overflow. */
   .panel {
     position: fixed;
+    animation: popover-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
     top: 52px;
     right: 12px;
     z-index: 60;
@@ -1332,6 +1406,10 @@
     color: var(--text);
   }
 
+  .door:active {
+    transform: scale(0.97);
+  }
+
   .door:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: 1px;
@@ -1373,6 +1451,10 @@
   .tab:hover {
     background: var(--hover);
     color: var(--text);
+  }
+
+  .tab:active {
+    transform: scale(0.97);
   }
 
   .tab.on {
@@ -1490,6 +1572,10 @@
   .mini:hover:not(:disabled) {
     color: var(--text);
     background: var(--hover);
+  }
+
+  .mini:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .mini:disabled {
@@ -1703,6 +1789,10 @@
     background: var(--hover);
   }
 
+  .segbtn:active {
+    transform: scale(0.97);
+  }
+
   .segbtn.on {
     color: var(--text);
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
@@ -1755,6 +1845,11 @@
     background: var(--hover);
   }
 
+  .reset:active,
+  .done:active {
+    transform: scale(0.97);
+  }
+
   .done {
     border-color: color-mix(in srgb, var(--accent) 60%, transparent);
     color: var(--accent-text);
@@ -1774,5 +1869,20 @@
 
   .hint.error {
     color: var(--tone-hidden);
+  }
+
+  /* Arrives the way the settings sheet does, smaller: 140ms, 3px, no layout
+     change while it runs. Off entirely under reduced motion. */
+  @keyframes popover-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .panel {
+      animation: none;
+    }
   }
 </style>

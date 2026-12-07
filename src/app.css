@@ -1,3 +1,92 @@
+@import 'tailwindcss';
+
+/* motion-core:tokens:start */
+@variant dark (&:where(.dark, .dark *));
+
+:root {
+	--base-hue: 265;
+
+	--radius-base: 0.275rem;
+
+	--background-inset: oklch(0.9764 0.0013 var(--base-hue));
+	--background: oklch(1 0 0);
+	--background-muted: oklch(0.956 0.002 var(--base-hue));
+	--fixed-light: oklch(1 0 0);
+	--fixed-dark: oklch(0.183 0.006 var(--base-hue));
+	--foreground: oklch(0.1881 0.006 var(--base-hue));
+	--foreground-muted: oklch(0.5493 0.0081 var(--base-hue));
+	--accent: oklch(0.6996 0.201959 44.4414);
+	--accent-secondary: oklch(0.5096 0.151959 44.4414);
+	--border: oklch(0.4224 0.0013 var(--base-hue) / 0.1);
+
+	--shadow-xs: 0px 1px 1px -0.5px rgba(0, 0, 0, 0.06);
+	--shadow-sm:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06);
+	--shadow-md:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06), 0px 6px 6px -3px rgba(0, 0, 0, 0.06);
+	--shadow-lg:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06), 0px 12px 12px -6px rgba(0, 0, 0, 0.06);
+	--shadow-xl:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06),
+		0px 12px 12px -6px rgba(0, 0, 0, 0.06),
+		0px 24px 24px -12px rgba(0, 0, 0, 0.06);
+	--shadow-2xl:
+		0px 1px 1px -0.5px rgba(0, 0, 0, 0.06),
+		0px 3px 3px -1.5px rgba(0, 0, 0, 0.06),
+		0px 6px 6px -3px rgba(0, 0, 0, 0.06),
+		0px 12px 12px -6px rgba(0, 0, 0, 0.06),
+		0px 24px 24px -12px rgba(0, 0, 0, 0.06),
+		0px 48px 48px -24px rgba(0, 0, 0, 0.06);
+}
+
+.dark {
+	--background-inset: oklch(0.2099 0.0039 var(--base-hue));
+	--background: oklch(0.2574 0.0056 var(--base-hue));
+	--background-muted: oklch(0.283 0.0091 var(--base-hue));
+	--foreground: oklch(0.9674 0.0013 var(--base-hue));
+	--foreground-muted: oklch(0.669 0.0107 var(--base-hue));
+	--accent: oklch(0.6996 0.181959 44.4414);
+	--accent-secondary: oklch(0.5096 0.131959 44.4414);
+	--border: oklch(0.999 0.013 var(--base-hue) / 0.05);
+}
+
+@theme {
+	--color-fixed-light: var(--fixed-light);
+	--color-fixed-dark: var(--fixed-dark);
+	--color-background-inset: var(--background-inset);
+	--color-background: var(--background);
+	--color-background-muted: var(--background-muted);
+	--color-foreground: var(--foreground);
+	--color-foreground-muted: var(--foreground-muted);
+	--color-accent: var(--accent);
+	--color-accent-secondary: var(--accent-secondary);
+	--color-border: var(--border);
+
+	--radius-xs: calc(var(--radius-base) * 1);
+	--radius-sm: calc(var(--radius-base) * 2);
+	--radius-md: calc(var(--radius-base) * 3);
+	--radius-lg: calc(var(--radius-base) * 4);
+	--radius-xl: calc(var(--radius-base) * 6);
+	--radius-2xl: calc(var(--radius-base) * 8);
+	--radius-3xl: calc(var(--radius-base) * 12);
+	--radius-4xl: calc(var(--radius-base) * 16);
+	--radius-full: 9999px;
+
+	--shadow-xs: var(--shadow-xs);
+	--shadow-sm: var(--shadow-sm);
+	--shadow-md: var(--shadow-md);
+	--shadow-lg: var(--shadow-lg);
+	--shadow-xl: var(--shadow-xl);
+	--shadow-2xl: var(--shadow-2xl);
+}
+/* motion-core:tokens:end */
+
 /* One pulse, two places: the sidebar band answers a lock and an unlock, the
    header bar answers a sync. Same drawing each time — a thin ring on the bar's
    own edge that grows a hair and fades — so an action reads as the app
@@ -31,6 +120,17 @@
  */
 :root {
   --bg: #fdfdfd;
+  /* What a pane is filled with.
+     Normally the page's own colour, which is what a pane has always been. With a
+     drawn ground it becomes `--surface`, and that is the whole trick: `--surface`
+     is already thinned by `--glass`, so "show the ground through the panes" is
+     the same switch that thins them over a picture — one mechanism, and the
+     reader's Glass choice still decides. Panes painted `--bg` directly (the posts
+     list, the article) would otherwise be an opaque block in front of the wash. */
+  --pane-fill: var(--bg);
+  /* How much of the drawn ground the page shows. Light ink is darker than the
+     page, and 45% of the mask's own ceiling is already a wash; see `.bg-texture`. */
+  --texture-opacity: 0.45;
   /* The surface is written as a solid colour and then thinned by --glass: 100%
      is the plain panel, 82% lets a background picture through when the theme
      asks for glass. One derived value instead of two palettes. */
@@ -77,17 +177,19 @@
 
 /* Auto: no explicit choice, so the OS decides — and it decides *between the two
    palettes*, not on a third one of its own. These are the dark values
-   `[data-theme="dark"]` sets, to the hex: auto used to carry a lighter charcoal
-   (#17171a on #1f1f23) that read as grey next to the real dark and as nothing
-   like the light, so "auto" looked like a middle mode nobody asked for. */
+   `[data-theme="dark"]` sets, to the hex, so "auto" on a dark machine is the
+   same page as picking Dark. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
-    --bg: #0c0c0e;
-    --surface-solid: #131316;
-    --bg-alt: #131316;
-    --border: #3a3a44;
-    --border-soft: #212128;
-    --hover: color-mix(in srgb, var(--accent) 12%, var(--bg));
+    --bg: #000000;
+    --surface-solid: #000000;
+    --bg-alt: #000000;
+    /* A ground on black is light ink at full strength: anything less is a tint
+       the panel above it eats. */
+    --texture-opacity: 0.85;
+    --border: #34343e;
+    --border-soft: #1d1d24;
+    --hover: color-mix(in srgb, var(--accent) 14%, var(--bg));
     --text: #f4f4f7;
     --text-dim: #d2d2da;
     --muted: #9b9ba6;
@@ -96,34 +198,16 @@
   }
 }
 
+/* Dark. The page and every surface are true black: a lit pixel on an OLED panel
+   is a pixel spent, and on an LCD the same palette is simply the darkest one
+   there is. Structure is carried by the borders and by hover, which were already
+   doing that work, so nothing needs a fill to be legible. There used to be a
+   second, charcoal dark and an "OLED" mode beside it; black is the dark now. */
 :root[data-theme="dark"] {
-  /* Dark mode is meant to be dark: the panels sit on near-black so the text has
-     somewhere to be brighter than, and the borders are lighter than the gaps
-     between them so a divider is a line rather than a smudge. */
-  --bg: #0c0c0e;
-  --surface-solid: #131316;
-  --bg-alt: #131316;
-  --border: #3a3a44;
-  --border-soft: #212128;
-  --hover: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  --text: #f4f4f7;
-  --text-dim: #d2d2da;
-  --muted: #9b9ba6;
-  --star: #f2bf3c;
-  color-scheme: dark;
-}
-
-/* OLED: the dark palette with nothing lit that does not have to be, for a panel
-   where a black pixel draws no power. Both the page and the surfaces go to
-   #000; the borders are lifted a step so the panes stay distinguishable without
-   a fill to read them against. */
-:root[data-theme="oled"] {
-  /* Every surface is the page: charcoal panels on a black page is a dark theme
-     with a black margin, not an OLED one. Structure is carried by the borders
-     and by hover, which are the two things that were already doing the work. */
   --bg: #000000;
   --surface-solid: #000000;
   --bg-alt: #000000;
+  --texture-opacity: 0.85;
   --border: #34343e;
   --border-soft: #1d1d24;
   --hover: color-mix(in srgb, var(--accent) 14%, var(--bg));
@@ -140,6 +224,7 @@
   --bg: #fdfdfd;
   --surface-solid: #f4f4f5;
   --bg-alt: #f4f4f5;
+  --texture-opacity: 0.45;
   --border: #d2d2d8;
   --border-soft: #e8e8ec;
   /* Hover is the accent, not a slightly darker white: #eeeef0 is a difference of
@@ -230,6 +315,65 @@ body::after {
 :root[data-bg-picture] body,
 :root[data-bg-picture] #app {
   background: transparent;
+}
+
+/* The drawn ground: the same slot as the picture, filled by arithmetic.
+   -----------------------------------------------------------------------------
+
+   One fixed layer, above the picture and its bloom (later in the document, same
+   negative depth) and under the veil, so `Dim` still governs how much of the
+   wash reaches the text. It carries no filter of its own: the field is already
+   smooth at its own size, and a blurred full-screen layer on a phone is the
+   expensive kind of free.
+
+   It fades out on its own edges (see `textureField`), so `cover` cropping a
+   square to a tall phone window never shows a straight line where the wash
+   stops.
+
+   Over a picture it is thinned rather than replaced: the photograph is the
+   subject there and the ink is structure on top of it. */
+.bg-texture {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  /* The drawing is a mask and the ink is a colour, which is what lets one
+     rasterisation serve both pages: `--text` is near-black in light and
+     near-white in dark, so the mix lands *darker than the page* or *lighter than
+     it* without a second canvas. */
+  background: var(--texture-ink, currentColor);
+  -webkit-mask-image: var(--texture-image, none);
+  mask-image: var(--texture-image, none);
+  -webkit-mask-size: cover;
+  mask-size: cover;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  /* Dark ink on a white page needs a fraction of the alpha a light ink needs on
+     a black one to read as the same amount of ground; the palette says which. */
+  opacity: var(--texture-opacity, 0.45);
+}
+
+:root:not([data-bg-texture]) .bg-texture {
+  display: none;
+}
+
+:root[data-bg-picture] .bg-texture {
+  opacity: 0.45;
+}
+
+/* The page thins for a ground exactly as it does for a picture: `html` keeps
+   the fill a webview shows in its bounce, and `body`/`#app` must stop painting
+   over the layer. Kept as its own rule so the picture's block above reads as
+   one decision rather than two. */
+:root[data-bg-texture] body,
+:root[data-bg-texture] #app {
+  background: transparent;
+}
+
+:root[data-bg-texture] {
+  --pane-fill: var(--surface);
 }
 
 html,
@@ -587,6 +731,32 @@ html.drag-panning :is(button, a, [role="button"]):active:not(.on):not([aria-pres
   --status-lift: 4px;
 }
 
+/* A phone on its side takes a FLOOR on the side insets, not only the device's
+   answer.
+ *
+ * The shell has been seen reporting `env(safe-area-inset-left/right)` as 0 in
+ * landscape while the webview still runs edge to edge: the notch then lands
+ * *inside* the first pane instead of in a strip beside it, and the last column's
+ * text is stopped by the housing — the owner's report, "it has the notch in the
+ * middle of the pane 1 part", and the reason a screenshot shows nothing wrong
+ * (it captures the page, not the housing).
+ *
+ * So the hardware's own numbers are the floor: every notched iPhone turns
+ * landscape at 19:9 or wider and clears 59pt a side with 21pt below the home
+ * indicator, so a page that reports nothing still gets what the housing needs,
+ * while `env()` wins wherever it is larger (it is the real, per-model answer).
+ *
+ * The aspect gate is the part that keeps this honest: an SE or an 8 Plus on its
+ * side is 16:9 with no housing at either rim, and it must not pay 62pt of air
+ * for a notch it does not have. */
+@media (orientation: landscape) and (min-aspect-ratio: 19/9) {
+  html[data-device="phone"] {
+    --safe-left: max(env(safe-area-inset-left, 0px), 62px);
+    --safe-right: max(env(safe-area-inset-right, 0px), 62px);
+    --safe-bottom: max(env(safe-area-inset-bottom, 0px), 21px);
+  }
+}
+
 /* The page owns every pixel the app does not, so a strip left by a safe-area
    inset — the notch, the home indicator, the gutter beside a rotated phone — is
    the app's own colour rather than whatever the window paints (on iOS, black).
@@ -714,7 +884,7 @@ html[data-device="phone"] {
      inside it was clipped to the bar and painted nothing (see
      `ReadingControls.svelte`). A window's bar is 42px and keeps the component's
      own 46px default. */
-  --rc-panel-top: calc(max(0px, calc(var(--safe-top) - var(--status-lift))) + 40px);
+  --rc-panel-top: calc(max(0px, calc(var(--safe-top) - var(--status-lift))) + 44px);
 }
 
 /* Light glass is lit from the same side, but a white sheen on a light surface is
@@ -957,7 +1127,7 @@ html[data-device="phone"] .phone-header :is(.step, .more, .sync) {
   position: relative;
   touch-action: manipulation;
   --tap44-w: 44px;
-  --tap44-h: 36px;
+  --tap44-h: 40px;
 }
 
 /* The stack's own bar is gone: the phone's bar is the one strip, and its three

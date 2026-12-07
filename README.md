@@ -179,9 +179,10 @@ The list is the point, so most of this is about arranging it and getting through
 - **Buzz** — the stories more than one feed is telling: posts clustered by what they
   are about, one row per story that at least two of your feeds carry, ranked by how
   many do, with a topic filter over the whole window.
-- **Appearance** that goes further than dark and light: four modes including OLED
-  black, your own wallpaper with blur, dim and bloom, glass panels, per-category
-  icons, adjustable row corners and measure.
+- **Appearance** beyond dark and light: dark *is* true black — page and panels both
+  `#000`, so an OLED screen draws nothing it does not have to — with your own
+  wallpaper and its blur, dim and bloom, glass panels, per-category icons,
+  adjustable row corners and measure.
 - OPML import and export, feed icons with a drawn fallback, and a library you can
   archive to a file and open on another machine.
 

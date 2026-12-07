@@ -10,6 +10,8 @@
   import {
     filterWords,
     isFilterOff,
+    nextReadFilter,
+    nextStarFilter,
     READ_FILTER_LABELS,
     READ_FILTER_TITLES,
     STAR_FILTER_LABELS,
@@ -47,7 +49,16 @@
   import { carousel } from "../state/carousel.svelte";
   import { pullLabels } from "../lib/gestures";
   import { chrome } from "../state/chrome.svelte";
-  import { GESTURE_GAP_MS, SETTLE_MS, isNewGesture } from "../lib/scroll-advance";
+  import {
+    GESTURE_GAP_MS,
+    LIST_GESTURE_GAP_MS,
+    SETTLE_MS,
+    accumulate,
+    isNewGesture,
+    progressOf,
+    shouldAdvance,
+    thresholdFor,
+  } from "../lib/scroll-advance";
   import { articleQueue, candidateFor } from "../lib/extract-queue";
   import { ledger } from "../lib/extract-ledger";
   import { wantsFullText } from "../lib/full-text";
@@ -435,7 +446,7 @@
   // More than one account in the column: each gets a heading, with its own months and
   // weeks under it. One account draws exactly what it always drew — the headings are
   // for telling accounts apart, and there is nothing to tell apart.
-  const sections = $derived(store.mergedSections);
+  const sections = $derived(store.listSections);
 
   const entries = $derived<Tabbed<StreamItem>[]>(
     view === "list"
@@ -573,12 +584,35 @@
   /** The scroll port the rows are measured against. */
   let itemsEl = $state<HTMLElement | null>(null);
 
-  /* One locked wheel gesture advances one adjacent card, even when the card is
-   * taller than the pane. Native touch/drag remains available for reading a tall
-   * comic; the wheel never coasts into another card. */
+  /* A card that fits the pane is stepped by the notch: one push, one card.
+   * A card taller than the pane is a page, and a page is read like an article
+   * — the wheel scrolls it, and only a push past the edge it is heading for
+   * turns to the next card. Stepping those made a page and a half of comic
+   * unreachable by wheel: every notch teleported the whole card past.
+   *
+   * The two gestures need different quiet windows. A wheel notching over a
+   * card that fits has to be told apart from a slow two-finger scroll, which
+   * sends its deltas hundreds of milliseconds apart (`LIST_GESTURE_GAP_MS`).
+   * The pull at a page's edge is the article pane's, and it fills over many
+   * deltas of one push, so it uses the article's own gap (`GESTURE_GAP_MS`). */
   let listWheelAt = Number.NaN;
   let listStepSpent = false;
   let stepTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Wheel travel accumulated past the edge of a card taller than the pane. */
+  let listPull = $state(0);
+  let listPullTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The same effort the article pane uses, so one setting shapes both. */
+  const listThreshold = $derived(thresholdFor(reading.scrollEffort));
+
+  /** Let go of a half-made pull: the line fades and the next push starts fresh. */
+  function resetListPull(): void {
+    if (listPullTimer !== null) {
+      clearTimeout(listPullTimer);
+      listPullTimer = null;
+    }
+    if (listPull !== 0) listPull = 0;
+  }
 
   /** The rows, in order, as elements carrying their post's id. */
   function cardRows(): HTMLElement[] {
@@ -656,6 +690,22 @@
     const el = scrollPort();
     if (!el) return false;
     return row.getBoundingClientRect().height <= el.clientHeight + 1;
+  }
+
+  /**
+   * Whether the card's picture has landed. A post without one counts: its card
+   * is the height of its words and that height is the whole truth about it.
+   *
+   * A card with a picture mounts at the height of its words and grows to the
+   * height of its page when the picture decodes, so between those two moments
+   * it measures as a card that fits — and a card that fits is turned by the
+   * notch. That would turn a page the reader had not read yet, which is the
+   * jump this whole branch exists to stop. Until the picture is there the notch
+   * belongs to the column, and scrolling the card into view is what loads it.
+   */
+  function pictureLanded(row: HTMLElement): boolean {
+    const img = row.querySelector<HTMLImageElement>(".lead img");
+    return img === null || (img.complete && img.naturalHeight > 0);
   }
 
   /**
@@ -1208,21 +1258,66 @@
   function onListWheel(event: WheelEvent): void {
     columnTouched = true;
     const el = scrollPort();
-    if (view !== "cards" || !reading.advanceOnScroll || !el || event.deltaY === 0) return;
+    if (view !== "cards" || !reading.advanceOnScroll || !el || event.deltaY === 0) {
+      resetListPull();
+      return;
+    }
 
     const direction = event.deltaY > 0 ? 1 : -1;
-    const now = performance.now();
-    if (isNewGesture(now, listWheelAt, GESTURE_GAP_MS)) listStepSpent = false;
-    listWheelAt = now;
-
-    // In locked Cards mode the wheel has one meaning everywhere: next card or
-    // previous card. Never also let native scroll momentum coast through the
-    // rows after the step. Tall-card reading remains available by touch/drag.
-    event.preventDefault();
-    if (listStepSpent) return;
-
     const row = currentCard();
     if (!row) return;
+    // A card whose picture has not landed yet measures as one that fits, and a
+    // card that fits is turned by the notch — see `pictureLanded`.
+    const tall = !cardFits(row) || !pictureLanded(row);
+
+    const now = performance.now();
+    // A new push starts here; the rest of it belongs to this gesture.
+    if (isNewGesture(now, listWheelAt, tall ? GESTURE_GAP_MS : LIST_GESTURE_GAP_MS)) {
+      listStepSpent = false;
+      resetListPull();
+    }
+    listWheelAt = now;
+
+    if (tall) {
+      // The wheel scrolls a page, so the notch is the column's until the page
+      // has no more to give in that direction. Refusing it here is what left a
+      // comic taller than the pane unreadable: every notch was spent turning
+      // the page over, and the page under it never moved.
+      const port = el.getBoundingClientRect();
+      const box = row.getBoundingClientRect();
+      const pastEdge = direction > 0 ? box.bottom <= port.bottom + 2 : box.top >= port.top - 2;
+      if (!pastEdge) {
+        resetListPull();
+        return;
+      }
+      // Past the edge there is nothing left to scroll, so the notch becomes a
+      // pull — the article pane's own accumulator, curve and line, so the
+      // effort that turns a page turns a card too.
+      event.preventDefault();
+      if (listStepSpent) {
+        resetListPull();
+        return;
+      }
+      listPull = accumulate(listPull, event.deltaY, listThreshold);
+      if (listPullTimer !== null) clearTimeout(listPullTimer);
+      // A pause is a release: a stray push at the edge does not stay half-made.
+      listPullTimer = setTimeout(resetListPull, 700);
+      if (!shouldAdvance(listPull, listThreshold)) return;
+      resetListPull();
+      listStepSpent = true;
+      stepCard(direction);
+      return;
+    }
+
+    // A card that fits has one meaning for the wheel everywhere: next card or
+    // previous card. Never also let native momentum coast through the rows
+    // after the step — one push buys one card.
+    event.preventDefault();
+    if (listStepSpent) {
+      resetListPull();
+      return;
+    }
+    resetListPull();
     listStepSpent = true;
     stepCard(direction);
   }
@@ -1579,68 +1674,63 @@
           </div>
         {/if}
       {/if}
-      <!-- Four buttons in two pairs, not four word pills with an "All" beside
-           them. Within a pair only one can be on — unread or read, starred or
-           not starred — and pressing the one already on is the way back to
-           everything, so nothing repeats what "no button pressed" already says.
-           The glyphs are the ones the rows already use, so the two controls
-           speak the same language: a circle is unread, a circle with a tick is
-           read, a hollow star on the left and a filled star on the right for
-           starred, and a button that is not pressed is dimmed. -->
+      <!-- One switch per question, not a pair of pills each. A press walks the
+           switch round — off, unread, read, off; off, not favourited,
+           favourited, off — so the single glyph says which state the list is
+           in, and the third press is the way back to everything. Both off is
+           the whole list; each choice is remembered from one session to the
+           next (`reading.save()`), so a refresh does not quietly reset it.
+           The glyphs are the ones the rows already use: a filled dot is unread,
+           a circle with a tick is read, a hollow circle is off, a filled star
+           is favourited, a struck-through star is not, a hollow star is off. -->
       <div class="filters" role="group" aria-label="Show posts">
-        <div class="filterpair" class:off={reading.readFilter === "off"} role="group" aria-label="Unread or read">
-          <button
-            class="filter"
-            class:on={reading.readFilter === "unread"}
-            aria-pressed={reading.readFilter === "unread"}
-            aria-label={`Show ${READ_FILTER_LABELS.unread} only`}
-            title={READ_FILTER_TITLES.unread}
-            onclick={() => reading.setReadFilter(reading.readFilter === "unread" ? "off" : "unread")}
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4" /></svg>
-          </button>
-          <button
-            class="filter"
-            class:on={reading.readFilter === "read"}
-            aria-pressed={reading.readFilter === "read"}
-            aria-label={`Show ${READ_FILTER_LABELS.read} only`}
-            title={READ_FILTER_TITLES.read}
-            onclick={() => reading.setReadFilter(reading.readFilter === "read" ? "off" : "read")}
-          >
+        <button
+          class="filter"
+          class:on={reading.readFilter !== "off"}
+          aria-pressed={reading.readFilter !== "off"}
+          aria-label={`Read filter: ${READ_FILTER_LABELS[reading.readFilter]}`}
+          title={READ_FILTER_TITLES[reading.readFilter]}
+          onclick={() => reading.setReadFilter(nextReadFilter(reading.readFilter))}
+        >
+          {#if reading.readFilter === "read"}
             <svg viewBox="0 0 16 16" aria-hidden="true"
               ><circle cx="8" cy="8" r="5.4" /><path d="M5.2 8.2l2 2 3.6-3.9" /></svg
             >
-          </button>
-        </div>
-        <div class="filterpair" class:off={reading.starFilter === "off"} role="group" aria-label="Favourites or not favourited">
-          <button
-            class="filter"
-            class:on={reading.starFilter === "unstarred"}
-            aria-pressed={reading.starFilter === "unstarred"}
-            aria-label={`Show ${STAR_FILTER_LABELS.unstarred.toLowerCase()} posts only`}
-            title={STAR_FILTER_TITLES.unstarred}
-            onclick={() => reading.setStarFilter(reading.starFilter === "unstarred" ? "off" : "unstarred")}
-          >
+          {:else if reading.readFilter === "unread"}
             <svg viewBox="0 0 16 16" aria-hidden="true"
-              ><path d="M8 1.9l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.7 4.2 13.7l.7-4.3-3.1-3 4.3-.6z" /></svg
+              ><circle cx="8" cy="8" r="5.4" class="filled" /></svg
             >
-          </button>
-          <button
-            class="filter"
-            class:on={reading.starFilter === "starred"}
-            aria-pressed={reading.starFilter === "starred"}
-            aria-label={`Show ${STAR_FILTER_LABELS.starred} only`}
-            title={STAR_FILTER_TITLES.starred}
-            onclick={() => reading.setStarFilter(reading.starFilter === "starred" ? "off" : "starred")}
-          >
+          {:else}
+            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5.4" /></svg>
+          {/if}
+        </button>
+        <button
+          class="filter"
+          class:on={reading.starFilter !== "off"}
+          aria-pressed={reading.starFilter !== "off"}
+          aria-label={`Favourite filter: ${STAR_FILTER_LABELS[reading.starFilter]}`}
+          title={STAR_FILTER_TITLES[reading.starFilter]}
+          onclick={() => reading.setStarFilter(nextStarFilter(reading.starFilter))}
+        >
+          {#if reading.starFilter === "starred"}
             <svg viewBox="0 0 16 16" aria-hidden="true"
               ><path
                 d="M8 1.9l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.7 4.2 13.7l.7-4.3-3.1-3 4.3-.6z"
                 class="filled"
               /></svg
             >
-          </button>
-        </div>
+          {:else if reading.starFilter === "unstarred"}
+            <svg viewBox="0 0 16 16" aria-hidden="true"
+              ><path d="M8 1.9l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.7 4.2 13.7l.7-4.3-3.1-3 4.3-.6z" /><path
+                d="M3.4 13.4L12.6 2.9"
+              /></svg
+            >
+          {:else}
+            <svg viewBox="0 0 16 16" aria-hidden="true"
+              ><path d="M8 1.9l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.7 4.2 13.7l.7-4.3-3.1-3 4.3-.6z" /></svg
+            >
+          {/if}
+        </button>
       </div>
     </div>
   </header>
@@ -1939,6 +2029,20 @@
       </button>
     {/if}
   </div>
+
+  <!-- The feedback the article pane gives when a wheel pushes past the end of a
+       page: a line filling along the edge the next card is on. Only a card
+       taller than the pane has an edge to push past — a card that fits is
+       turned by the notch itself. -->
+  {#if view === "cards"}
+    <div
+      class="card-pull"
+      class:visible={listPull !== 0}
+      class:up={listPull < 0}
+      style:--p={progressOf(listPull, listThreshold)}
+      aria-hidden="true"
+    ></div>
+  {/if}
 </section>
 
 <style>
@@ -2009,6 +2113,12 @@
     flex: 0 0 auto;
     flex-wrap: wrap;
     justify-content: flex-end;
+    /* One box for every icon control on this bar -- the four shapes, the row
+       settings, the four filters. Declared once here so a size cannot drift by
+       one control: the row-corner popup's trigger is 24px in its own component
+       and read 24 among 32x30 siblings on a phone. */
+    --viewbox-w: 24px;
+    --viewbox-h: 24px;
   }
 
   /* The sizing pills sit next to the view pills and read as a second group: a
@@ -2093,15 +2203,18 @@
     justify-content: center;
     /* 24px is the WCAG 2.5.8 floor. The glyph inside is unchanged; this is the
        hit area around it, which was 21x19 and hard to land on. */
-    width: 24px;
-    height: 24px;
+    width: var(--viewbox-w);
+    height: var(--viewbox-h);
     padding: 0;
     border: 0;
     border-radius: 5px;
     background: none;
     color: var(--text-dim);
     cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition:
+      background-color 0.12s ease,
+      color 0.12s ease,
+      transform 0.08s ease;
   }
 
   .viewicon svg {
@@ -2114,9 +2227,16 @@
     stroke-linejoin: round;
   }
 
-  .viewicon:hover {
+  .viewicon:hover,
+  .viewicon:focus-visible {
     color: var(--text);
     background: var(--hover);
+  }
+
+  /* Pressed: the same acknowledgement the filters in this bar already give,
+     value for value -- a scale on the press, not a toolbar that moves. */
+  .viewicon:active {
+    transform: scale(0.95);
   }
 
   .viewicon.on {
@@ -2138,27 +2258,9 @@
     flex: 0 0 auto;
   }
 
-  /* A pair is one question with two answers: unread or read, starred or not.
-     Only one of them can be on, and a tighter gap inside the pair than between
-     the pairs is what says so. */
-  .filterpair {
-    position: relative;
-    display: flex;
-    gap: 2px;
-    flex: 0 0 auto;
-  }
-
-  /* A pair that is off filters nothing, and a deeper dim is what says so: no
-     slash, no second shape — the buttons only go quieter than an unchosen one. */
-  .filterpair.off .filter {
-    opacity: 0.32;
-  }
-
-  /* Cut-out pills, matching the band: outline until chosen, filled when on.
-     Icon only — the glyph is the state, so there is no word to keep in step
-     with it: a filled dot is unread, a ring is read, a filled star is starred,
-     a hollow star is not. Off is dimmed, because a switch that is off filters
-     nothing and must not read as a choice. */
+  /* One button per question. A switch that is off filters nothing; `on` is the
+     only thing that fills it, so the glyph inside it is always the state the
+     list is in rather than one of two halves competing for the same box. */
   .filter {
     display: inline-flex;
     align-items: center;
@@ -2251,7 +2353,9 @@
     flex-direction: column;
     min-width: 0;
     height: 100%;
-    background: var(--bg);
+    /* `--pane-fill`, not `--bg`: with a drawn ground the pane thins with the
+       rest of them so the rows scroll over it (see `app.css`). */
+    background: var(--pane-fill, var(--bg));
     border-right: 1px solid var(--edge);
   }
 
@@ -3023,6 +3127,11 @@
     background: color-mix(in srgb, var(--accent) 18%, transparent);
   }
 
+  /* A per-post mark is a glyph seat: pressed, it answers like the bar's own. */
+  .act:active {
+    transform: scale(0.95);
+  }
+
   /* One colour per action, so a row says what its three marks are: the star in
      gold, the read mark in the theme's trim, the link in its own blue. All three
      are names rather than colours — `--act-*` resolves to a single quiet ink
@@ -3131,9 +3240,9 @@
 
     /* The views and the filter pills are the way into the list at all on a
        phone, where there is no other column to change. 21x19 is a mouse size. */
-    .viewicon {
-      width: 32px;
-      height: 30px;
+    .bar {
+      --viewbox-w: 32px;
+      --viewbox-h: 30px;
     }
 
     .viewicon svg {
@@ -3142,11 +3251,10 @@
     }
 
     .filter {
-      /* Thumb-sized: the two switches are 30px squares, the same box as the
-         view icons beside them, and there is room for both now that four word
-         pills are gone. */
-      width: 30px;
-      height: 30px;
+      /* Thumb-sized, and now literally the same box as the view icons beside
+         them: 32x30 was the view icons' size while these were 30x30. */
+      width: var(--viewbox-w);
+      height: var(--viewbox-h);
     }
 
     .filter svg {
@@ -3393,6 +3501,42 @@
     height: 0;
   }
 
+  /* The same line the article pane draws when a wheel pushes past the end of a
+     page: it fills from the edge the next card is on, so the effort between
+     "the comic has ended" and "the next card" is visible before it happens. */
+  .card-pull {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
+    height: 3px;
+    transform: scaleX(var(--p, 0));
+    transform-origin: left center;
+    background: var(--accent);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 80ms linear, opacity 120ms ease;
+  }
+
+  .card-pull.visible {
+    opacity: 0.9;
+  }
+
+  /* Scrolling up fills from the top edge, so the direction reads as well as
+     the amount. */
+  .card-pull.up {
+    top: 0;
+    bottom: auto;
+    transform-origin: right center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-pull {
+      transition: none;
+    }
+  }
+
   /* A card taller than the pane is read by scrolling it, so it is exempt: the
      list drops snapping while one is the card in the middle, and takes it back
      when the next one fits. */
@@ -3459,6 +3603,15 @@
     flex-direction: column;
     gap: 0;
     padding: 0;
+  }
+
+  /* A phone's cards run to the glass. The item itself carries no side padding,
+     but an unfolded feed's list is nested inside the sidebar and the tree's own
+     8px gutter (`.list.nested .items .item`) was holding the picture — and the
+     strip under it — off the left edge. The words keep their inset; the picture
+     is the card. */
+  :global(html[data-device="phone"]) .cards .item {
+    padding-inline: 0;
   }
 
   /**

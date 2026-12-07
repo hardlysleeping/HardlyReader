@@ -139,16 +139,21 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    /* WCAG 2.5.8: 24x24 minimum. The glyph is unchanged. */
-    width: 24px;
-    height: 24px;
+    /* WCAG 2.5.8: 24x24 minimum. The glyph is unchanged. The box itself comes
+       from the bar this sits in (`.bar` sets --viewbox-*), so the trigger is the
+       same size as the controls beside it instead of 24px among 32x30. */
+    width: var(--viewbox-w, 24px);
+    height: var(--viewbox-h, 24px);
     padding: 0;
     border: 0;
     border-radius: 5px;
     background: none;
     color: var(--text-dim);
     cursor: pointer;
-    transition: background-color 0.12s ease, color 0.12s ease;
+    transition:
+      background-color 0.12s ease,
+      color 0.12s ease,
+      transform 0.08s ease;
   }
 
   .corner svg {
@@ -162,13 +167,19 @@
   }
 
   .corner:hover,
+  .corner:focus-visible,
   .corner.on {
     color: var(--text);
     background: var(--hover);
   }
 
+  .corner:active {
+    transform: scale(0.95);
+  }
+
   .panel {
     position: absolute;
+    animation: popover-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
     top: calc(100% + 6px);
     /* Hung from the button's left edge, not its right: the button sits in the
        middle of the bar, and a panel that grew leftwards would leave the column
@@ -266,5 +277,20 @@
   .reset:hover {
     color: var(--text);
     background: var(--hover);
+  }
+
+  /* Arrives the way the settings sheet does, smaller: 140ms, 3px, no layout
+     change while it runs. Off entirely under reduced motion. */
+  @keyframes popover-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .panel {
+      animation: none;
+    }
   }
 </style>

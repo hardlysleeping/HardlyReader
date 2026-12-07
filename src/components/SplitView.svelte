@@ -184,7 +184,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: var(--bg);
+    background: var(--pane-fill, var(--bg));
     box-shadow: inset 1px 0 0 var(--edge-soft);
   }
 
@@ -259,6 +259,10 @@
   .act:hover {
     color: var(--text);
     background: var(--hover);
+  }
+
+  .act:active {
+    transform: scale(0.95);
   }
 
   .act svg {

@@ -155,6 +155,17 @@ jobs:
           [ -n "$APP" ] || { echo "no .app was produced"; exit 1; }
           APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
           echo "app=$APP"
+          # `tauri ios build` regenerates the app's Info.plist, so the key the
+          # pre-build step wrote is not in the product: measured on this IPA,
+          # CFBundleURLTypes survived (tauri.conf.json declares it) while
+          # UIViewControllerBasedStatusBarAppearance was gone. Set it on the app
+          # that is about to be zipped, and print what landed.
+          if /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$APP/Info.plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Set :UIViewControllerBasedStatusBarAppearance false' "$APP/Info.plist"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :UIViewControllerBasedStatusBarAppearance bool false' "$APP/Info.plist"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$APP/Info.plist"
           rm -rf build/ipa; mkdir -p build/ipa/Payload
           cp -R "$APP" build/ipa/Payload/
           ( cd build/ipa && zip -qry "$GITHUB_WORKSPACE/build/ipa-dir.ipa" Payload )
@@ -170,7 +181,11 @@ jobs:
           BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")"
           echo "binary: $BIN"
           strings -a "$BIN" > build/binary-strings.txt
-          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-status-bar-1; do
+          # Markers are STRING LITERALS, never Rust/ObjC function names: the
+          # release profile strips symbols, so a linked `hr_keychain_get` is
+          # invisible to `strings` while its marker constant survives. One run was
+          # spent discovering that the hard way.
+          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-status-bar-1 hardlyreader-keychain-1; do
             if grep -q -- "$symbol" build/binary-strings.txt; then
               echo "found in the binary: $symbol"
             else

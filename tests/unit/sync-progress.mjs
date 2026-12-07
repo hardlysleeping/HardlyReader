@@ -245,6 +245,7 @@ const readingModule = buildRunes("src/state/reading.svelte.ts", "reading.svelte.
   ['"../lib/settings-scope"', absolute("src/lib/settings-scope.ts")],
   ['"../lib/identity-key"', absolute("src/lib/identity-key.ts")],
   ['"../lib/add-feeds"', absolute("src/lib/add-feeds.ts")],
+  ['"../lib/subscribe-feeds"', absolute("src/lib/subscribe-feeds.ts")],
 ]);
 const themeModule = buildRunes("src/state/theme.svelte.ts", "theme.svelte.ts", [
   ['"../lib/theme"', absolute("src/lib/theme.ts")],
@@ -276,6 +277,7 @@ const readerModule = buildRunes("src/state/reader.svelte.ts", "reader.svelte.ts"
   ['"../api/registry"', absolute("src/api/registry.ts")],
   ['"../api/aggregate"', absolute("src/api/aggregate.ts")],
   ['"../lib/feed-groups"', absolute("src/lib/feed-groups.ts")],
+  ['"../lib/reading-list"', absolute("src/lib/reading-list.ts")],
   ['"../lib/dwell"', absolute("src/lib/dwell.ts")],
   ['"../lib/contextmenu"', absolute("src/lib/contextmenu.ts")],
   ['"../lib/sync-progress"', absolute("src/lib/sync-progress.ts")],
@@ -296,6 +298,7 @@ const readerModule = buildRunes("src/state/reader.svelte.ts", "reader.svelte.ts"
   ['"../lib/settings-scope"', absolute("src/lib/settings-scope.ts")],
   ['"../lib/identity-key"', absolute("src/lib/identity-key.ts")],
   ['"../lib/add-feeds"', absolute("src/lib/add-feeds.ts")],
+  ['"../lib/subscribe-feeds"', absolute("src/lib/subscribe-feeds.ts")],
   ['"../lib/opml"', absolute("src/lib/opml.ts")],
   ['"../lib/extract-ledger"', absolute("src/lib/extract-ledger.ts")],
   ['"../lib/full-text"', absolute("src/lib/full-text.ts")],
