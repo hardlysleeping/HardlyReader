@@ -114,6 +114,32 @@ pub fn share_available() -> bool {
     cfg!(target_os = "ios")
 }
 
+/// Add one picture to the phone's photo library.
+///
+/// The page cannot do this itself — a webview's download writes inside the app's
+/// sandbox and Web Share has no "save" verb — so the fetch and the write both
+/// happen on the far side of this command, and the command answers only once the
+/// library has taken the picture. That is why the two cannot share `share_sheet`:
+/// a sheet is on screen before it has done anything, while a save has an answer.
+#[tauri::command]
+pub async fn save_photo(url: String) -> Result<(), String> {
+    if !is_http(&url) {
+        return Err("Only an http(s) picture can be saved.".into());
+    }
+
+    #[cfg(target_os = "ios")]
+    {
+        save(&url)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        // Registered everywhere for the same reason as the sheet: one name in
+        // `lib.rs`, and a platform without a photo library says so.
+        let _ = url;
+        Err("This platform has no photo library.".into())
+    }
+}
+
 fn is_http(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://")
 }
@@ -183,7 +209,43 @@ fn describe_file(status: i32) -> String {
     }
 }
 
-/// The failure a status code stands for, in the reader's words.
+/// The failure a save's status code stands for.
+#[cfg(target_os = "ios")]
+fn describe_save(status: i32) -> String {
+    match status {
+        1 => "That picture could not be downloaded.".into(),
+        2 => "That is not a link to a picture.".into(),
+        3 => "The photo library is not allowed; turn it on in Settings.".into(),
+        4 => "The photo library refused the picture.".into(),
+        5 => "Saving the picture did not finish in time.".into(),
+        other => format!("The picture could not be saved ({other})."),
+    }
+}
+
+/// Fetches the picture and asks UIKit's Photos half to add it.
+///
+/// A separate thread, not the main one: this waits for a network fetch and for
+/// the reader's answer to the permission prompt, which is measured in seconds —
+/// on the main thread that would be a frozen window while the sheet is up. The
+/// Swift side hops to whichever queue Photos wants for its own calls.
+#[cfg(target_os = "ios")]
+fn save(url: &str) -> Result<(), String> {
+    use std::sync::mpsc;
+
+    let address = url.to_string();
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(ios::save_photo(&address));
+    });
+
+    match receiver.recv_timeout(std::time::Duration::from_secs(40)) {
+        Ok(PRESENTED) => Ok(()),
+        Ok(status) => Err(describe_save(status)),
+        Err(_) => Err("Saving the picture did not answer in time.".into()),
+    }
+}
+
+/// The failure a share's status code stands for, in the reader's words.
 #[cfg(target_os = "ios")]
 fn describe(status: i32) -> String {
     match status {
@@ -210,6 +272,11 @@ mod ios {
         /// `src-tauri/ios/ShareSheet.swift`, the document half: one absolute path.
         /// The answer is the status documented in `describe_file`.
         fn hardlyreader_share_file(path: *const c_char) -> i32;
+
+        /// `src-tauri/ios/ShareSheet.swift`, the photo half: one picture's
+        /// absolute `http(s)` address. The answer is the status documented in
+        /// `describe_save`, with 0 meaning the library has the picture.
+        fn hardlyreader_save_photo(url: *const c_char) -> i32;
     }
 
     /// Hand one post to UIKit, on the main thread.
@@ -241,5 +308,17 @@ mod ios {
 
         // SAFETY: `staged` outlives the call and is a live `CString`.
         unsafe { hardlyreader_share_file(staged.as_ptr()) }
+    }
+
+    /// Ask Photos to take one picture, from a thread that is not the main one.
+    pub fn save_photo(url: &str) -> i32 {
+        // An interior NUL cannot cross into C, and the address is the whole
+        // request, so it is refused rather than truncated.
+        let Ok(address) = CString::new(url) else {
+            return 2;
+        };
+
+        // SAFETY: `address` outlives the call and is a live `CString`.
+        unsafe { hardlyreader_save_photo(address.as_ptr()) }
     }
 }

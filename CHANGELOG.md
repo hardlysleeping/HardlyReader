@@ -4,6 +4,159 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.46] — 2026-12-06
+
+### Added
+
+- **A server's library can be copied onto this device.** Settings → Copy a server's
+  library captures the feeds, the arrangement and the stars from a FreshRSS login and
+  writes them locally, so a reader can leave the server behind without losing the shape
+  of what it had arranged. The copy is named before anything is written, and a copy
+  fills an arrangement that says nothing rather than one that already says something.
+- **Search opens what you clicked, and pictures can be kept.** A result now leads to the
+  article it named instead of the feed it came from, and a picture in an article can be
+  saved.
+
+### Changed
+
+- **A page with no wallpaper is no longer a flat page.** Texture — Off, Ink or Paper —
+  fills the slot the picture treatment made with a drawn domain-warped noise field,
+  rasterised once at 384px and stretched, and used as a mask so one drawing serves both
+  the dark and the light page. A tint change is a property write, not a redraw.
+- **The session token lives in the OS store, not in localStorage.** iOS uses the
+  Keychain (`ThisDeviceOnly`, so a token never rides a backup to another phone) and
+  Android uses a Keystore-encrypted file; every other platform keeps an owner-only file
+  in the app's data directory, and the page reads it back through one seam that says
+  which answered. A legacy record is migrated on the first launch — nobody is signed
+  out.
+- **A store that lost its values no longer signs the reader out.** A re-signed iOS app
+  reads the Keychain under a new identity and can find it empty; the record keeps a copy
+  beside the store, so the login survives.
+
+### Fixed
+
+- **Picking a feed leaves Buzz.** On a phone in two-pane mode, Buzz kept pane 2 and the
+  feed just chosen was nowhere; both feed taps close it first.
+- **A phone's panes are full-bleed pictures with a bigger article bar**, the pin sits in
+  the search row, the reading list follows the sidebar, and the counts row clears the
+  home indicator instead of sitting in it.
+
+### Notes
+
+- A removed feed waits thirty days before it is really gone; the record is a receipt
+  that Restore can use. Documented in `docs/feed-removal.md`.
+
+## [0.6.45] — 2026-11-19
+
+### Changed
+
+- **Moving to the next feed on a phone no longer waits on the server.** A mouse could
+  always hover a feed and have it fetched before the click; a finger has no hover, so every
+  tap between comic feeds paid a round trip. On a touch screen the next feed in the tree is
+  now fetched while the current one is still on screen, and the tap that follows lands on a
+  cached page — measured against a stand-in server: the tap made no request at all, and the
+  warm-up for the feed after it left in the same frame. Desktops are untouched (hover already
+  did this), merged columns are skipped, and the warm-up shares the hover's two in-flight
+  slots so a phone never fetches a library.
+
+## [0.6.44] — 2026-11-18
+
+### Fixed
+
+- **Landscape on a phone accounts for the notch.** Turned sideways, the app takes a
+  62pt floor on both side insets (and 21pt under the home indicator) whenever the phone
+  is 19:9 or wider — the hardware's own numbers, used whether or not the shell reports
+  them, because the webview has been seen reporting zero while still running edge to
+  edge. The first pane no longer sits under the housing and the last column no longer
+  ends against it.
+- **Three panes on a phone are three columns.** Sideways, pressing 3 fell into a stacked
+  three — posts above the article, about 190pt each on a 440pt screen. The stack is the
+  portrait answer; a landscape phone now always draws the columns.
+- **The lock wins over the eye.** Locking a category set while the eye was left on *Only*
+  kept that view, so nothing was revealed. Locked now always means "everything tagged
+  hidden is hidden, everything else shown", and unlocking restores the view underneath.
+- **The phone's band sits under the search field.** It was starting at the pane edge and
+  stopping short on the right, because the rail still carried padding from a control
+  that had moved. Both band states now wear the search field's own 8px inset.
+
+### Changed
+
+- **One switch per post filter, not two buttons each.** The read filter walks off → unread
+  → read → off and the favourite filter off → not favourited → favourites → off; the glyph
+  in the button is the state the list is in. Both start off (everything), and each choice is
+  remembered between launches.
+- **An open category indents its name** a few pixels, so the one whose posts are on screen
+  reads apart from the ones that are not.
+
+### Security
+
+- **The sign-in token is no longer kept in the page's storage.** It lives in the platform's
+  own store — the iOS Keychain, an Android Keystore-encrypted preference, or a single
+  owner-only file on desktop — behind one seam, and an existing sign-in is moved there on
+  the first launch of this build. Nothing to do: a reader who was signed in stays signed in.
+
+## [0.6.43] — 2026-11-13
+
+### Added
+
+- **Safari → Share → HardlyReader can add the feed it found.** The share sheet
+  lists the RSS, Atom and JSON feeds a page offers — a page that is already a
+  feed, the `<link rel="alternate">` declarations resolved against the address
+  the browser ended on, and, only when nothing is declared, `/feed`-style
+  guesses that are verified before they are offered. Tapping Add opens the app's
+  own Add Feed form with the URL in the field; the subscribing happens there,
+  where the accounts, the backends and the queue are.
+- **A feed can be handed to the app as a link.** `hardlyreader://subscribe?feed=…&page=…&title=…`
+  opens that form filled in; every scheme can be opened by any app, so only
+  `http(s)` values reach the field and anything else opens a blank form.
+
+### Changed
+
+- **One implementation of "add these feeds".** The sidebar's form, an OPML
+  import and a shared link all subscribe through `lib/subscribe-feeds`:
+  sequential, a failure does not stop the run, and one fetch at the end for a
+  backend that crawls for itself.
+
+### Notes
+
+- The share extension is a second binary inside the app, added to the Xcode
+  project at build time — `tauri ios init` regenerates that project on every run,
+  so `scripts/ios-add-extension.rb` merges the target into the generated spec and
+  CI checks the packaged IPA really contains `PlugIns/HardlyReaderSubscribe.appex`.
+- The handoff is a URL rather than a shared file on purpose: the IPA is unsigned
+  and re-signed on the device, and App Groups is a capability a re-signing
+  profile does not grant, so a shared container would be nil at runtime and a
+  "pending subscriptions" file would be written where nothing can read it.
+
+## [0.6.42] — 2026-11-11
+
+### Fixed
+
+- **A slow scroll is one card, not a whole week of them.** The cards column
+  asked the wheel's question — "has a new push begun" — with the wheel's own
+  160 ms gap. Two-finger scrolling does not send deltas like a wheel: it emits
+  them as accumulated travel crosses a threshold, so a slow push sends them
+  200–450 ms apart with the fingers never leaving the pad, and the desktop's
+  kinetic scrolling keeps sending them at that spacing after a flick. Every one
+  of those counted as a fresh gesture and bought a card, so one scroll walked
+  several days of comics. The column now re-arms only after 600 ms of quiet —
+  a hand that has stopped rather than a push still running. Measured in a real
+  browser: deltas spaced 8–550 ms apart cross exactly one card; three pushes a
+  second apart cross three. The article pane keeps its own 160 ms gate.
+- **A library from a newer build is refused instead of downgraded.** Opening
+  the store now reads `PRAGMA user_version`: a fresh library is stamped, an old
+  one is healed and then stamped, and a file written by a newer build throws a
+  message naming both versions rather than being read with the columns this
+  build happens to know and written back with nulls in the rest. Migration
+  steps run in version order and the stamp is written only after they all
+  succeed, so an interrupted open repeats its work instead of skipping it.
+
+### Changed
+
+- **Everything is up to date.** Dependencies and Rust crates brought to their
+  current releases; the icon set regenerated from lucide-static 1.x. TypeScript
+  stays on 6 because `svelte-check` cannot drive TypeScript 7 yet.
+
 ## [0.6.41] — 2026-11-08
 
 ### Fixed

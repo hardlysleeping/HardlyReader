@@ -47,6 +47,7 @@
   import { thumbnailOf, type ThumbSource } from "../lib/thumb";
   import { pullDown } from "../lib/pull";
   import { shareArticle } from "../lib/share";
+  import { canSavePhotos, saveNote, savePhoto } from "../lib/photos";
   import { layout } from "../state/layout.svelte";
   import { reader, type ReaderState } from "../state/reader.svelte";
   import { reading } from "../state/reading.svelte";
@@ -213,15 +214,13 @@
     // file's own width instead is what drew a 684px comic 684px wide inside a
     // 390px pane and clipped it.
     if (pageWidth <= 0) return;
-    // A phone fits a picture inside the article's own margins, and the article's
-    // margins are what the text column has: a page bled to the edges of a 390px
-    // screen has no margin left to be inside of, and the prose and its pictures
-    // then start at two different places. Measured from the picture's own
-    // container, so it is the room it has rather than the room the pane has.
+    // The page is the frame, on every device. A phone used to fit inside the
+    // text column's margins instead, so a photograph and the prose under it
+    // started in the same place — the owner's call is the picture running to
+    // the glass: on a phone the column is narrow, and the air either side of a
+    // picture read as a picture that had failed to fill the screen.
     const phone = layout.device === "phone";
-    const frame = phone
-      ? { width: contentWidth(img) ?? pageWidth, height: pageHeight }
-      : { width: pageWidth, height: pageHeight };
+    const frame = { width: pageWidth, height: pageHeight };
     const width = fittedWidth(
       { width: img.naturalWidth, height: img.naturalHeight },
       frame,
@@ -233,25 +232,16 @@
     img.style.height = "auto";
     img.style.maxWidth = "none";
     img.style.maxHeight = "none";
-    // Centred in the column it belongs to on a phone; bled out of the 780px
-    // measure and centred on the pane everywhere else.
-    img.style.marginInline = phone ? "auto" : `calc((100% - ${width}px) / 2)`;
-  }
-
-  /**
-   * The width a picture has to work with, from its own container.
-   *
-   * The pane's width is the frame for a desktop picture, which is allowed to
-   * bleed past the 780px prose measure; a phone's pictures are not, so what they
-   * are fitted to is the box they sit in, less its padding.
-   */
-  function contentWidth(img: HTMLImageElement): number | null {
-    const box = img.parentElement;
-    if (box === null) return null;
-    const style = getComputedStyle(box);
-    const px = (value: string): number => Number.parseFloat(value) || 0;
-    const room = box.clientWidth - px(style.paddingLeft) - px(style.paddingRight);
-    return room > 0 ? Math.round(room) : null;
+    // The lead already spans the article; a picture inside the prose has to pull
+    // the column's gutter back out to reach the same edges. Everywhere else the
+    // picture bleeds out of the 780px measure and centres on the pane.
+    // Centred in its own box. A picture inside the prose is centred in the
+    // *text* box, which already sits inside the column's gutter — so a picture
+    // as wide as the page takes a negative margin of exactly one gutter on each
+    // side and lands on both edges, while a narrower one (kept short by the
+    // frame's height) stays in the middle of the screen. Both cases are the one
+    // sum, which is why a phone needs no rule of its own here.
+    img.style.marginInline = `calc((100% - ${width}px) / 2)`;
   }
 
   /** Fit every picture on the page, and keep fitting the ones still loading. */
@@ -284,16 +274,29 @@
     typeof window.matchMedia === "function" &&
     window.matchMedia("(pointer: coarse)").matches;
 
-  /** The picture on its own layer, and where the fingers have put it. */
-  let opened = $state<{ src: string; alt: string; natural: Size } | null>(null);
+  /** One picture the layer can walk to: its own address, its alt text, its size. */
+  interface Shot {
+    src: string;
+    alt: string;
+    natural: Size;
+  }
+
+  /**
+   * The picture on its own layer, and where the fingers have put it.
+   *
+   * `shots` is every picture in the article that was on screen when one was
+   * tapped, in reading order, and `at` is the tapped one. An article with a
+   * handful of pictures is a set the reader wants to walk, and the swipe that
+   * already lives here should not dead-end at the first frame.
+   */
+  let opened = $state<{ at: number; shots: Shot[] } | null>(null);
+  const shot = $derived(opened === null ? null : (opened.shots[opened.at] ?? null));
   let zoom = $state<Zoom>(restZoom());
   let layer = $state<HTMLElement | null>(null);
   let frame = $state<Size>({ width: 0, height: 0 });
 
   /** The size the picture is drawn at before zoom, recomputed when the frame moves. */
-  const drawing = $derived(
-    opened === null ? { width: 0, height: 0 } : fitInto(opened.natural, frame),
-  );
+  const drawing = $derived(shot === null ? { width: 0, height: 0 } : fitInto(shot.natural, frame));
 
   /** Fingers currently down on the layer, in the layer's own coordinates. */
   const fingers = new Map<number, Point>();
@@ -305,18 +308,102 @@
     if (!src) return;
     event.preventDefault();
     event.stopPropagation();
-    opened = {
-      src,
-      alt: img.alt || "",
-      natural: { width: img.naturalWidth, height: img.naturalHeight },
-    };
+    // Every picture the article is showing, read once: the layer walks what was
+    // on the page, and a reader who taps the third one expects the second and
+    // fourth to be a swipe away.
+    const shots: Shot[] = [];
+    for (const node of scroller?.querySelectorAll("img") ?? []) {
+      const address = node.currentSrc || node.src;
+      if (!address) continue;
+      shots.push({
+        src: address,
+        alt: node.alt || "",
+        natural: { width: node.naturalWidth, height: node.naturalHeight },
+      });
+    }
+    const at = shots.findIndex((entry) => entry.src === src);
+    opened =
+      at === -1
+        ? {
+            at: 0,
+            shots: [
+              {
+                src,
+                alt: img.alt || "",
+                natural: { width: img.naturalWidth, height: img.naturalHeight },
+              },
+            ],
+          }
+        : { at, shots };
     zoom = restZoom();
     fingers.clear();
     gesture = null;
   }
 
+  /**
+   * One frame along the article's pictures.
+   *
+   * The ends do not wrap: the reader is walking a page, and jumping from the
+   * last picture to the first would be a different, surprising move. Zoom is
+   * reset, because a zoom belongs to the picture it was made on.
+   */
+  function stepPicture(delta: -1 | 1): void {
+    if (opened === null) return;
+    const at = opened.at + delta;
+    if (at < 0 || at >= opened.shots.length) return;
+    opened = { ...opened, at };
+    zoom = restZoom();
+    fingers.clear();
+    gesture = null;
+  }
+
+  /**
+   * A picture whose size was not known when the layer opened.
+   *
+   * A lazy image below the fold reports 0×0 until it decodes, so the first time
+   * it is walked to it has to hand its real size over — otherwise the fit is
+   * against a zero and the picture arrives at no size at all.
+   */
+  function measureShot(img: HTMLImageElement): void {
+    if (opened === null) return;
+    const address = img.currentSrc || img.src;
+    const at = opened.shots.findIndex((entry) => entry.src === address);
+    if (at === -1) return;
+    const entry = opened.shots[at];
+    if (entry === undefined) return;
+    if (entry.natural.width > 0 && entry.natural.height > 0) return;
+    const shots = [...opened.shots];
+    shots[at] = {
+      ...entry,
+      natural: { width: img.naturalWidth, height: img.naturalHeight },
+    };
+    opened = { ...opened, shots };
+  }
+
+  /** The note a save leaves behind, and the timer that takes it away. */
+  let photoNote = $state<string | null>(null);
+  let photoNoteTimer: ReturnType<typeof setTimeout> | null = null;
+
+  async function savePicture(): Promise<void> {
+    if (shot === null) return;
+    const outcome = await savePhoto(shot.src);
+    const note = saveNote(outcome);
+    if (note === null) return;
+    if (photoNoteTimer !== null) clearTimeout(photoNoteTimer);
+    photoNote = note;
+    photoNoteTimer = setTimeout(() => {
+      photoNote = null;
+      photoNoteTimer = null;
+    }, SHARE_NOTE_MS);
+  }
+
+  onDestroy(() => {
+    if (photoNoteTimer !== null) clearTimeout(photoNoteTimer);
+  });
+
   function closePicture(): void {
     opened = null;
+    photoNote = null;
     fingers.clear();
     gesture = null;
   }
@@ -1290,12 +1377,14 @@
   {#if opened}
     <!-- The picture on its own layer: one finger drags, two pinch, a tap on an
          unzoomed picture closes it. `touch-action: none` is what lets the layer
-         see the gestures instead of the browser scrolling the article under it. -->
+         see the gestures instead of the browser scrolling the article under it.
+         An article with more than one picture is walked here: the arrows only
+         exist when there is somewhere to go. -->
     <div
       class="zoombox"
       role="dialog"
       aria-modal="true"
-      aria-label={opened.alt || "Picture"}
+      aria-label={shot?.alt || "Picture"}
       bind:this={layer}
       bind:clientWidth={frame.width}
       bind:clientHeight={frame.height}
@@ -1304,15 +1393,52 @@
       onpointerup={onPointerUp}
       onpointercancel={onPointerUp}
     >
-      <img
-        src={opened.src}
-        alt={opened.alt}
-        draggable="false"
-        style:width={`${drawing.width}px`}
-        style:height={`${drawing.height}px`}
-        style:transform={transformOf(zoom)}
-      />
+      {#if shot}
+        <img
+          src={shot.src}
+          alt={shot.alt}
+          draggable="false"
+          style:width={`${drawing.width}px`}
+          style:height={`${drawing.height}px`}
+          style:transform={transformOf(zoom)}
+          onload={(event) => {
+            if (event.currentTarget instanceof HTMLImageElement) measureShot(event.currentTarget);
+          }}
+        />
+      {/if}
+      <!-- The layer's own gestures must not read a press on these as a drag:
+           a pointerdown that reached the stage would end in "closed at rest", so
+           the picture would shut the moment a button was pressed. -->
+      <div
+        class="zoombar"
+        onpointerdown={(event) => event.stopPropagation()}
+        onpointerup={(event) => event.stopPropagation()}
+      >
+        {#if canSavePhotos() && shot !== null && isExternalHttp(shot.src)}
+          <button class="zoomsave" onclick={() => void savePicture()} aria-label="Save to Photos"
+            >Save to Photos</button
+          >
+        {/if}
+        {#if opened.shots.length > 1}
+          <span class="zoomcount">{opened.at + 1} / {opened.shots.length}</span>
+          <button
+            class="zoomstep"
+            aria-label="Previous picture"
+            disabled={opened.at === 0}
+            onclick={() => stepPicture(-1)}>‹</button
+          >
+          <button
+            class="zoomstep"
+            aria-label="Next picture"
+            disabled={opened.at === opened.shots.length - 1}
+            onclick={() => stepPicture(1)}>›</button
+          >
+        {/if}
+      </div>
       <button class="zoomclose" onclick={closePicture} aria-label="Close picture">✕</button>
+      {#if photoNote !== null}
+        <p class="photonote" role="status">{photoNote}</p>
+      {/if}
     </div>
   {/if}
   <!-- On the content's edge, not the pane's: the bar occupies the pane's, on
@@ -1337,7 +1463,8 @@
     min-width: 0;
     height: 100%;
     overflow: hidden;
-    background: var(--bg);
+    /* Thins with the other panes when a ground is drawn behind them. */
+    background: var(--pane-fill, var(--bg));
   }
 
   /* The tapped picture, over everything the pane draws. `touch-action: none` is
@@ -1364,6 +1491,67 @@
     -webkit-user-drag: none;
     will-change: transform;
     touch-action: none;
+  }
+
+  /* The controls for the picture: saving, and walking a set.
+     Bottom-left, above the thumb's own home, so a phone can reach them without
+     covering the picture's middle — the tap that zooms lives there. */
+  .zoombar {
+    position: absolute;
+    bottom: max(14px, env(safe-area-inset-bottom));
+    left: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .zoombar button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    border: 1px solid #ffffff3d;
+    border-radius: 999px;
+    background: #000000a6;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .zoomsave {
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+
+  .zoomstep {
+    width: 36px;
+    font-size: 17px;
+    line-height: 1;
+  }
+
+  .zoomstep:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .zoomcount {
+    min-width: 34px;
+    text-align: center;
+    font-size: 12px;
+    color: #ffffffcc;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* What a save had to say. One line, on the picture, gone on its own. */
+  .photonote {
+    position: absolute;
+    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 46px);
+    left: 12px;
+    margin: 0;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: #000000a6;
+    color: #fff;
+    font-size: 12px;
   }
 
   .zoomclose {
@@ -1556,6 +1744,20 @@
   .icon:hover {
     background: var(--hover);
     color: var(--text);
+  }
+
+  /* A phone presses these with a thumb. The row's 28px marks were smaller than
+     every other control on the screen — the article's own bar is the only place
+     a phone has eleven of them in a line, and the row is 40px tall, so 34 fits
+     without raising the bar. The star keeps its own larger glyph; only the
+     letter-sized marks grow, so ★ does not shrink to match them. */
+  :global(html[data-device="phone"]) .toolbar.bottom .icon {
+    min-width: 34px;
+    height: 34px;
+  }
+
+  :global(html[data-device="phone"]) .toolbar.bottom .icon:not(.star) {
+    font-size: 15px;
   }
 
   /* The star is the one mark in this row drawn smaller than its own box: ★ at

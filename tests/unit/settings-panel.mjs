@@ -228,6 +228,7 @@ try {
   await buildComponent("src/components/BodyPanel.svelte");
   await buildComponent("src/components/CloudAccountPanel.svelte");
   await buildComponent("src/components/DeviceSyncPanel.svelte");
+  await buildComponent("src/components/CopyFromServer.svelte");
   await buildComponent("src/components/ExtensionsPanel.svelte");
   await buildComponent("src/components/GesturesPanel.svelte");
   await buildComponent("src/components/Glyph.svelte");

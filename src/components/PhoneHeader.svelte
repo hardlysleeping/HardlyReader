@@ -476,7 +476,7 @@
     /* The same 40px of content, measured from where the padding puts it: the
        bar sits `--status-lift` higher than the raw inset (see `app.css`), and
        its height has to agree or `overflow: hidden` clips the controls. */
-    height: calc(max(0px, calc(var(--safe-top) - var(--status-lift))) + 36px);
+    height: calc(max(0px, calc(var(--safe-top) - var(--status-lift))) + 40px);
     /* Nothing painted here: the top of the screen is the page's own colour, so
        the bar and the status region are one surface with no edge between them. */
     background: none;
@@ -528,7 +528,10 @@
   }
 
   .wordmark.as-button:active {
-    background: var(--fill);
+    /* `--fill` was used here and defined nowhere, so this declaration was
+       invalid and the press painted nothing. */
+    background: var(--hover);
+    transform: scale(0.97);
   }
 
   /* One step out. The glyph and the word are one control, so the thing that
@@ -665,12 +668,21 @@
     transition:
       color 120ms ease,
       background 120ms ease,
-      border-color 120ms ease;
+      border-color 120ms ease,
+      transform 80ms ease;
   }
 
-  .sync:hover:not(:disabled) {
+  /* The other seats on this bar already answer a press: `.step` and `.more`
+     fold :focus-visible into their hover, and the wordmark takes a fill. Sync
+     was the one that stayed still, on the bar where a thumb lands hardest. */
+  .sync:hover:not(:disabled),
+  .sync:focus-visible:not(:disabled) {
     background: color-mix(in srgb, var(--tone-sync) 12%, transparent);
     border-color: color-mix(in srgb, var(--tone-sync) 60%, transparent);
+  }
+
+  .sync:active:not(:disabled) {
+    transform: scale(0.95);
   }
 
   .sync:disabled {

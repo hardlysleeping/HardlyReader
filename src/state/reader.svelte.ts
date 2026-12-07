@@ -3,10 +3,11 @@ import { SvelteMap } from "svelte/reactivity";
 import { readSessions } from "../api/session";
 import type { OpmlFeed } from "../lib/opml";
 import { addFeedsMessage, parseFeedUrls, type AddFeedsResult } from "../lib/add-feeds";
+import { subscribeFeeds, type FeedEntry } from "../lib/subscribe-feeds";
 import { landingItem, step } from "../lib/reading-order";
 import { stepIndex } from "../lib/list-view";
 import { isNoopDrop, moveInOrder, moveNotice, sortByOrder } from "../lib/feed-order";
-import { attemptOrder } from "../lib/stream-cycle";
+import { attemptOrder, cycleIndex } from "../lib/stream-cycle";
 import { withState } from "../lib/marks";
 import { OFFLINE_COPY, feedsToWarm, keptPage, parseKept, serializeKept } from "../lib/offline-copy";
 import { StreamLoads, type StreamLoad } from "../lib/stream-loads";
@@ -49,6 +50,8 @@ import {
   favoriteIdForLabel,
   isHiddenCategory,
   getApiState as getApiStateFromServer,
+  getApiSubscriptions as apiSubscriptions,
+  isRouteMissing,
   clampIndentPx,
   getState as getHiddenState,
   setCategoryFavorite as apiSetCategoryFavorite,
@@ -85,6 +88,7 @@ import {
 import { AccountRegistry } from "../api/registry";
 import { AccountAggregate, splitId, type AccountFailure } from "../api/aggregate";
 import { countFeeds, groupFeedList, type FeedGroup } from "../lib/feed-groups";
+import { readingListOrder } from "../lib/reading-list";
 import { readAccountValue, writeAccountValue, type AccountIdentity } from "../lib/account-key";
 import {
   clearApiSnapshot,
@@ -1097,7 +1101,64 @@ export class ReaderState {
    * the list is not showing.
    */
   get listItems(): StreamItem[] {
-    return filterByAuthor(filterItems(this.items, reading.articleFilter), this.authorFilter);
+    const base = filterByAuthor(filterItems(this.items, reading.articleFilter), this.authorFilter);
+    if (this.activeStream !== READING_LIST) return base;
+    return readingListOrder(base.filter((item) => this.readingListShows(item)));
+  }
+
+  /**
+   * The merged column's sections, with the reading list's own rule applied.
+   *
+   * The list view draws account sections rather than `listItems` when more than
+   * one account is merged, so the same visibility and ordering has to reach
+   * them or the two views would answer differently about the same list.
+   */
+  get listSections(): { key: string; label: string; items: StreamItem[] }[] {
+    if (this.activeStream !== READING_LIST) return this.mergedSections;
+    return this.mergedSections
+      .map((section) => ({
+        ...section,
+        items: readingListOrder(section.items.filter((item) => this.readingListShows(item))),
+      }))
+      // An account whose every feed is hidden out of the sidebar is not a part
+      // of this list; a heading with nothing under it would say it was.
+      .filter((section, index) => section.items.length > 0 || this.mergedSections[index].items.length === 0);
+  }
+
+  /**
+   * Whether the reading list may carry this post.
+   *
+   * The list is every post on the account; the sidebar is what the reader says
+   * they are looking at. A category hidden, a pin view that leaves its feeds
+   * out, a feed that is no longer subscribed — the posts are still in the
+   * stream, and showing them under a tree that says those feeds are not there
+   * is the list contradicting itself. So a post is kept only when its feed is
+   * one the sidebar is drawing.
+   *
+   * Two guards, both about not being cleverer than the data:
+   *
+   * - Nothing is filtered until the sidebar's own rows have been read. The
+   *   subscription list arrives after the first page, and filtering against an
+   *   empty set would blank the list for as long as that takes.
+   * - A row from another account is that account's, not this one's. A merged
+   *   column carries one slug in the composed id, and that account's sidebar
+   *   (already read for the merge) is the authority on what it is showing. It
+   *   has no hidden/pin state here — that state belongs to the focused
+   *   account — so its feeds are taken as shown rather than guessed at.
+   *
+   * A post that names no feed at all is kept: a stream that cannot be placed is
+   * not a stream that was hidden.
+   */
+  private readingListShows(item: StreamItem): boolean {
+    if (this.subscriptions.length === 0) return true;
+    const feedId = item.origin?.streamId;
+    if (feedId === undefined || feedId === "") return true;
+    if (this.categories.some((group) => group.feeds.some((feed) => feed.id === feedId))) return true;
+    const slug = splitId(item.id)?.slug;
+    if (slug === undefined) return false;
+    const other = this.accountSidebars[slug];
+    if (other === undefined) return false;
+    return other.categories.some((group) => group.feeds.some((feed) => feed.id === feedId));
   }
 
   /**
@@ -1204,6 +1265,17 @@ export class ReaderState {
    * and checked against the session's own key before it is ever drawn.
    */
   private rememberedSidebar: RememberedSidebar | null = null;
+
+  /**
+   * Whether the adapter can report the whole sidebar, hidden rows included.
+   *
+   * `unknown` asks once; `404` means the adapter predates the route, so it is
+   * never asked again this session and GReader's own list is all there is.
+   */
+  private sidebarRoute: "unknown" | "available" | "missing" = "unknown";
+
+  /** Bumped per `loadSidebar`, so an older full read cannot replace a newer one. */
+  private sidebarReadGen = 0;
 
   /** Last lock/unlock message, so a wrong passcode is visible rather than silent. */
   lockNotice = $state<string | null>(null);
@@ -3169,11 +3241,32 @@ export class ReaderState {
     }
   }
 
-  private persistSidebar(counts: { id: string; count: number }[]): void {
+  private persistSidebar(counts: { id: string; count: number }[], complete: boolean): void {
     const key = this.diskKey("sidebar");
     if (key === null) return;
+    // Under Strict the answer omits every feed in a hidden category, and a
+    // launch paints this blob before any read: persisting only the answer
+    // teaches the next launch that those rows do not exist, so its first reveal
+    // has nothing to draw and waits for the catch-up — the exact wait this
+    // cache exists to remove. The remembered copy is the union, so when the
+    // read was not complete, the union is what gets written.
+    const remembered = this.rememberedSidebar;
+    const carry = !complete && remembered !== null && remembered.key === key;
+    this.persistCopy(
+      key,
+      carry ? remembered.subscriptions : this.subscriptions,
+      carry ? remembered.counts : counts,
+    );
+  }
+
+  /** The blob itself: one sidebar, one account, one moment. */
+  private persistCopy(
+    key: string,
+    subscriptions: Subscription[],
+    counts: { id: string; count: number }[],
+  ): void {
     void writeCached<SidebarSnapshot>(key, {
-      subscriptions: this.subscriptions,
+      subscriptions,
       tags: this.tags,
       counts,
       api: {
@@ -3187,19 +3280,70 @@ export class ReaderState {
   /**
    * Keeps what the server just sent, for the next reveal.
    *
-   * Exactly the rows and counts of the answer — never `this.subscriptions`,
+   * A complete read is remembered exactly as it came — never `this.subscriptions`,
    * which a reveal may already have padded with remembered rows. A feed deleted
    * elsewhere must not be remembered back into existence by a later merge.
+   *
+   * An enforced read is not complete: Strict answers without the feeds in hidden
+   * categories, so remembering only that answer would empty the copy the next
+   * reveal draws from. For that one, the rows this answer omits are carried over
+   * from the previous copy (same account, still inside the age cap), and the
+   * answer wins by id wherever both have the row.
    */
   private rememberSidebar(
     key: string | null,
     subscriptions: Subscription[],
     counts: { id: string; count: number }[],
+    complete: boolean,
+    states: HiddenCategoriesState[],
   ): void {
     // The read took four requests: an account that started meanwhile is not the
     // one these rows belong to, so they are let go rather than mis-filed.
     if (key === null || this.diskKey("sidebar") !== key) return;
+    if (!complete) {
+      const carried = this.carriedRows(subscriptions, counts, states);
+      if (carried !== null) {
+        this.rememberedSidebar = { key, ...carried, at: Date.now() };
+        return;
+      }
+    }
     this.rememberedSidebar = { key, subscriptions, counts, at: Date.now() };
+  }
+
+  /**
+   * The answer plus the rows the previous copy holds and this one lacks.
+   *
+   * Only ever widens, and only with rows the enforcement could have removed:
+   * one of the row's categories has to be hidden in a state the read was served
+   * under. A row missing for any other reason was deleted elsewhere, and
+   * carrying it would put a dead feed back in front of the reader. A previous
+   * copy for another account, or one past the age cap, contributes nothing —
+   * stale rows are not worth trusting, and a fresh timestamp on them would make
+   * them look trustworthy.
+   */
+  private carriedRows(
+    subscriptions: Subscription[],
+    counts: { id: string; count: number }[],
+    states: HiddenCategoriesState[],
+  ): { subscriptions: Subscription[]; counts: { id: string; count: number }[] } | null {
+    const previous = this.rememberedSidebar;
+    const key = this.diskKey("sidebar");
+    if (previous === null || key === null || previous.key !== key) return null;
+    if (!(Date.now() - previous.at <= SIDEBAR_REMEMBERED_MAX_AGE_MS)) return null;
+    const couldBeOmitted = (feed: Subscription): boolean =>
+      (feed.categories ?? []).some((category) =>
+        states.some((state) => isHiddenCategory(state, category.label)),
+      );
+
+    const present = new Set(subscriptions.map((feed) => feed.id));
+    const extra = previous.subscriptions.filter((feed) => !present.has(feed.id) && couldBeOmitted(feed));
+    if (extra.length === 0) return null;
+    const carriedIds = new Set(extra.map((feed) => feed.id));
+    const extraCounts = previous.counts.filter((entry) => carriedIds.has(entry.id));
+    return {
+      subscriptions: [...subscriptions, ...extra],
+      counts: [...counts, ...extraCounts],
+    };
   }
 
   /**
@@ -3273,6 +3417,9 @@ export class ReaderState {
     this.hiddenBusy = false;
     // The rows one account's server sent are not the next one's.
     this.rememberedSidebar = null;
+    // Nor is a route discovered on one server's adapter one the next has.
+    this.sidebarRoute = "unknown";
+    this.sidebarReadGen = 0;
     // Nor are the copies Pane 1 drew under the other accounts' bands.
     this.accountSidebars = {};
     this.openAccountGroups = [];
@@ -3305,9 +3452,17 @@ export class ReaderState {
     // and the rows are the account's, not one pane's.
     if (this.isPane) return false;
     if (!this.canRead) return false;
+    // Every read owns the copy it lands: a full read started earlier must not
+    // replace a newer one, which would bring back a feed deleted in between.
+    const sidebarReadGen = (this.sidebarReadGen += 1);
     const backend = this.source();
     // Captured before the four reads: the answer is only this account's.
     const sidebarKey = this.diskKey("sidebar");
+    // Was the request made while Strict was hiding rows? The state read in the
+    // same batch can land a different view than the one the other reads were
+    // served under, so either side being enforced makes the feed list partial.
+    const stateBefore = this.hiddenCategories;
+    const enforcedAtStart = enforcing(stateBefore);
     const fetchStep = <T>(id: "feeds" | "tags" | "counts", fetchOne: () => Promise<T>): Promise<T> => {
       report?.start(id);
       return fetchOne().then(
@@ -3344,10 +3499,20 @@ export class ReaderState {
     this.subscriptions = feeds.value;
     this.tags = tags.value;
     this.setCounts(counts.value);
+    // An enforced answer is partial by design — it has no rows for the hidden
+    // categories — and it must not overwrite the copy a reveal draws from.
+    const complete = !enforcedAtStart && !enforcing(this.hiddenCategories);
     // The answer, exactly as it came: this is what a later reveal may draw from
     // while the next read is out.
-    this.rememberSidebar(sidebarKey, feeds.value, counts.value);
-    this.persistSidebar(counts.value);
+    this.rememberSidebar(sidebarKey, feeds.value, counts.value, complete, [
+      stateBefore,
+      this.hiddenCategories,
+    ]);
+    this.persistSidebar(counts.value, complete);
+    // The enforced answer has no rows for the hidden categories, and the copy a
+    // reveal draws from needs them: one request fills it, so the next reveal is
+    // a filter rather than a catch-up.
+    if (!complete) void this.warmFullSidebar(sidebarReadGen);
     // The feeds are known now, which is the one thing a copy pass needs to decide
     // which of them are worth keeping. It runs here as well as after a sync because a
     // launch with no sync would otherwise never keep anything: the first sync of the
@@ -3357,6 +3522,45 @@ export class ReaderState {
     // the readout beside sync draws the queue.
     void this.readWriteStatus();
     return true;
+  }
+
+  /**
+   * Fills the reveal copy from the adapter's full sidebar.
+   *
+   * GReader answers `subscription/list` without the feeds a hidden category is
+   * enforcing, so the answer `loadSidebar` just kept is partial by design. The
+   * rows still exist on the server — the adapter's `/v1/subscriptions` reports
+   * them — and one read here is what makes the next reveal a filter instead of
+   * a 250 ms catch-up. Nothing on screen changes: the live list and the counts
+   * beside it stay the enforced answer; only the remembered copy, the one a
+   * reveal draws from, is replaced.
+   *
+   * An adapter old enough to predate the route answers `404` and is not asked
+   * again this session — GReader's list is then all there is, which is what the
+   * app had before. Any other failure is the network: the copy in hand stands,
+   * and the next read asks again.
+   */
+  private async warmFullSidebar(generation: number): Promise<void> {
+    const session = this.session;
+    if (this.sidebarRoute === "missing" || session === null) return;
+    const key = this.diskKey("sidebar");
+    if (key === null) return;
+    try {
+      const full = await apiSubscriptions(transport, session);
+      // An answer with no rows is not a sidebar: a server that reports one is
+      // either empty or confused, and replacing a usable copy with it would
+      // throw away exactly the rows the next reveal needs. Leave the route
+      // unknown and ask again on the next read.
+      if (full.subscriptions.length === 0) return;
+      this.sidebarRoute = "available";
+      // A newer read owns the copy: this answer is older than it, and an older
+      // full list is exactly how a feed deleted in between would come back.
+      if (generation !== this.sidebarReadGen || this.diskKey("sidebar") !== key) return;
+      this.rememberedSidebar = { key, subscriptions: full.subscriptions, counts: full.counts, at: Date.now() };
+      this.persistCopy(key, full.subscriptions, full.counts);
+    } catch (error) {
+      if (isRouteMissing(error)) this.sidebarRoute = "missing";
+    }
   }
 
   /**
@@ -3533,38 +3737,25 @@ export class ReaderState {
     return this.subscribeEach(feeds);
   }
 
-  /** The loop both entry points share. */
-  private async subscribeEach(
-    entries: readonly { url: string; title?: string; category?: string }[],
-  ): Promise<AddFeedsResult> {
+  /**
+   * The loop both entry points share.
+   *
+   * The subscribing itself is `lib/subscribe-feeds` — the same function the
+   * phone's share sheet runs, so a feed added from Safari and a feed pasted into
+   * this form go through one implementation. What stays here is this screen's
+   * own follow-up: the progress count, the sidebar reload, and the open stream,
+   * which was drawn before the new articles existed.
+   */
+  private async subscribeEach(entries: readonly FeedEntry[]): Promise<AddFeedsResult> {
     this.feedBusy = true;
     this.addFeedError = null;
     this.feedProgress = { done: 0, total: entries.length };
-    const result: AddFeedsResult = { added: [], failed: [] };
-    const backend = this.source();
     try {
-      for (const entry of entries) {
-        try {
-          await backend.subscribe({ feedUrl: entry.url, title: entry.title, category: entry.category });
-          result.added.push(entry.url);
-        } catch (error) {
-          result.failed.push({ url: entry.url, error: message(error) });
-        }
-        this.feedProgress = { done: result.added.length + result.failed.length, total: entries.length };
-      }
+      const result = await subscribeFeeds(this.source(), entries, (done, total) => {
+        this.feedProgress = { done, total };
+      });
       if (result.added.length > 0) {
-        // A subscription on a local library starts empty: fetch it now, or the
-        // first thing a new feed shows is "no articles" and a sync button.
-        if (backend.fetchNew !== undefined) {
-          try {
-            await backend.fetchNew({ wake: "manual" });
-          } catch {
-            /* the feed is subscribed; a failed first fetch is the poll's to report */
-          }
-        }
         await this.loadSidebar();
-        // The open stream is where the new articles belong, and it was drawn
-        // before they existed.
         await this.reloadStream({ force: true });
       }
       this.addFeedError = addFeedsMessage(result);
@@ -3829,6 +4020,30 @@ export class ReaderState {
         }
         this.loads.finishPrefetch(streamId, controller);
       });
+  }
+
+  /**
+   * Warm the feed a finger is most likely to open next.
+   *
+   * A mouse prefetches on hover; a finger has no hover, so on a phone the next
+   * feed in the tree is fetched while the reader is still on this one and the tap
+   * that follows is a cache hit — the switch then costs a paint, not a round trip.
+   * Coarse pointers only, one stream, and never a merged column (its page is one
+   * account's answer and must be asked for). Bounded by the same in-flight cap as
+   * a hover, so a phone is not made to fetch a library.
+   */
+  private warmNextFeed(): void {
+    if (typeof matchMedia !== "function") return;
+    if (!matchMedia("(pointer: coarse)").matches) return;
+    if (this.activeStream === "" || this.mergesStream(this.activeStream)) return;
+    const ordered = this.feedOrder.length > 0 ? this.feedOrder : this.subscriptions.map((feed) => feed.id);
+    const feeds = ordered.filter((id) => id.startsWith("feed/"));
+    const at = feeds.indexOf(this.activeStream);
+    if (at < 0) return;
+    const next = cycleIndex(feeds.length, at, 1);
+    if (next === null) return;
+    const id = feeds[next];
+    if (id !== this.activeStream) this.prefetchStream(id);
   }
 
   /**
@@ -4233,6 +4448,7 @@ export class ReaderState {
       // A cache hit is a paint and nothing else: no request, no wait, no spinner.
       this.measurePaint("cache");
       settle("land");
+      this.warmNextFeed();
       this.reportSwitch();
       this.loads.settle(load);
       return;
@@ -4284,6 +4500,7 @@ export class ReaderState {
         this.continuation = page.continuation;
         this.measurePaint("network");
       }
+      this.warmNextFeed();
       this.reportSwitch();
     } catch (error) {
       // Whatever the reason — a dead server or a stream the user moved on from —

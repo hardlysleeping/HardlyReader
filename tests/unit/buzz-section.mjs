@@ -59,8 +59,11 @@ const reader = at("src/state/reader.svelte.ts");
   check("LIST_VIEWS is still four", LIST_VIEWS.length === 4, LIST_VIEWS.join(","));
   check("...and never learns a fifth", !LIST_VIEWS.includes("buzz"));
 
-  check("pressing it is a toggle, not a selection", /if \(buzz\.active\) \{\s*buzz\.close\(\);/.test(sidebar));
-  check("...and it says so to a screen reader", /aria-expanded=\{buzz\.active\}/.test(sidebar));
+  // The section and pane 2 are two flags: a feed tap inside a topic hands the
+  // pane over and leaves the section open (`buzz-section-stays`). The ⚡ is the
+  // control for the section, so it asks the section.
+  check("pressing it is a toggle, not a selection", /if \(buzz\.sectionOpen\) \{\s*buzz\.close\(\);/.test(sidebar));
+  check("...and it says so to a screen reader", /aria-expanded=\{buzz\.sectionOpen\}/.test(sidebar));
 
   // On a phone the stories live in pane 2, so opening the section has to put
   // them in front of you; on a wide layout pane 2 is already on screen.

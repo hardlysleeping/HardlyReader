@@ -171,7 +171,7 @@ check(
   // Measured from where the padding puts it: the bar rides `--status-lift`
   // higher than the raw inset, and its height has to agree or `overflow: hidden`
   // clips it.
-  /height: calc\(max\(0px, calc\(var\(--safe-top\) - var\(--status-lift\)\)\) \+ 36px\)/.test(header),
+  /height: calc\(max\(0px, calc\(var\(--safe-top\) - var\(--status-lift\)\)\) \+ 40px\)/.test(header),
 );
 check(
   "...and that is the air, not a taller glyph: the controls are still 30px",
@@ -217,7 +217,7 @@ check("and the Aa panel opens from it", /<ReadingControls bind:this=\{readingCon
 check("...closing the sheet on its way open", /onopen=\{\(\) => \(settingsOpen = false\)\}/.test(header));
 check(
   "the Aa panel clears the bar it opens under",
-  /--rc-panel-top: calc\(max\(0px, calc\(var\(--safe-top\) - var\(--status-lift\)\)\) \+ 40px\)/.test(app) &&
+  /--rc-panel-top: calc\(max\(0px, calc\(var\(--safe-top\) - var\(--status-lift\)\)\) \+ 44px\)/.test(app) &&
     /top: var\(--rc-panel-top, 46px\)/.test(read("src/components/ReadingControls.svelte")),
 );
 // The panel is fixed and mounted inside the bar, and a phone's bar is
@@ -380,6 +380,19 @@ check(
 check(
   "and the idle loading line takes no room on a phone",
   /html\[data-device="phone"\] \.aura:not\(\.on\):not\(\.syncing\) \{[\s\S]{0,200}?height: 0;/.test(app),
+);
+
+// Every seat on this bar answers a press: .step and .more fold :focus-visible
+// into their hover, the wordmark takes a fill, and Sync -- the one a thumb lands
+// on hardest -- now does the same instead of staying still.
+check(
+  "the phone's Sync answers a press",
+  /\.sync:active:not\(:disabled\) \{\s*transform: scale\(0\.95\);/.test(header),
+);
+check(
+  "...and reads as focused, not only outlined",
+  /\.sync:focus-visible:not\(:disabled\) \{/.test(header) &&
+    /\.sync \{[\s\S]{0,600}?transform 80ms ease;/.test(header),
 );
 
 console.log(`${checks - failures}/${checks} checks passed`);

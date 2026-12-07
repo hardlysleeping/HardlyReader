@@ -29,7 +29,7 @@
   import AccountBand from "./AccountBand.svelte";
   import { MARKER_PATH, pinWords } from "../lib/theme";
   import { statusFacts } from "../lib/band";
-  import { groupHits, searchFeeds } from "../lib/search";
+  import { groupHits, searchFeeds, type HitGroup, type PostHit } from "../lib/search";
   import { authorPanel, peoplePanel, toggleSearch } from "../lib/people";
   import { search } from "../state/search.svelte";
   import { people } from "../state/people.svelte";
@@ -252,6 +252,76 @@
     search.clear();
     reader.setAuthorFilter(null);
     if (findBox !== null) findBox.value = "";
+    // A feed opened from the results was opened under a row that is about to be
+    // replaced by the tree; leaving it unfolded would show a feed the reader
+    // never chose in a list they did not ask for.
+    if (expandedFeed !== null) reader.setExpandedFeed(null);
+  }
+
+  /**
+   * A search result is a result, not a decision to stop searching.
+   *
+   * The old press threw the query away and then hunted the tree for the feed's
+   * row to scroll to it — on a library with hundreds of categories that hunt is
+   * where a tap could land you at the top of a long list with nothing opened.
+   * Now the results stay exactly where they are and the feed opens under the row
+   * that matched: the same nested list a feed row unfolds in one panel, so the
+   * posts, their views and their scroll are the ones the reader already knows.
+   */
+  async function openHitFeed(feed: Subscription): Promise<void> {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (buzz.active) buzz.close();
+    if (!inlinePosts) {
+      // Panes two and three have a posts column; it is where the feed belongs.
+      await focused.openStream(feed.id, feed.title);
+      return;
+    }
+    if (expandedFeed === feed.id) {
+      await collapseInline();
+      return;
+    }
+    reader.setExpandedFeed(feed.id);
+    await reader.openStream(feed.id, feed.title);
+    await tick();
+    pinFeed(feed.id);
+  }
+
+  /**
+   * A category heading in the results, which used to be a `<div>` — a heading
+   * you could not press, next to rows you could. It opens that category's stream
+   * the same way the heading in the tree does: unfolded under itself in one
+   * panel, and in the posts column everywhere else.
+   */
+  async function openHitCategory(group: HitGroup<Subscription>): Promise<void> {
+    const category = reader.categories.find((entry) => entry.id === group.id);
+    if (category === undefined) return;
+    if (!inlinePosts) {
+      openCategory(category);
+      return;
+    }
+    await anchorCategory(category);
+  }
+
+  /**
+   * One matched post: the feed's stream, that post selected.
+   *
+   * A text hit is a post, so pressing it opens the post rather than the feed it
+   * happens to live in. The index is built from the feed's own first page, so
+   * the item is normally in hand; when it is not (the feed moved on since the
+   * index was written) the reader still lands on the feed with its posts up,
+   * which is the closest true thing to offer.
+   */
+  async function openHitPost(feed: Subscription, post: PostHit): Promise<void> {
+    if (buzz.active) buzz.close();
+    if (inlinePosts) reader.setExpandedFeed(feed.id);
+    await focused.openStream(feed.id, feed.title);
+    await tick();
+    const item = focused.items.find((entry) => entry.id === post.id);
+    if (item !== undefined) focused.select(item);
+    if (inlinePosts) pinFeed(feed.id);
   }
 
   /**
@@ -263,8 +333,7 @@
       return;
     }
     if (feed === null) return;
-    if (inlinePosts) jumpTo(feed);
-    else void open(feed.id, feed.title);
+    void openHitFeed(feed);
   }
 
   function submitSearch(event: KeyboardEvent) {
@@ -377,6 +446,28 @@
   const startsHere = $derived(emptyLibrary && !adding);
 
   /**
+   * Updating every feed in the window, and what the control says meanwhile.
+   *
+   * `refreshAll` fetches the other accounts and then the one being read, so
+   * this is the whole library rather than the account in front — the header's
+   * sync mark is the narrower one, and this is the control that means "check
+   * everything". Both states are drawn from the reader: there is no local flag
+   * to fall out of step with a pass that was started elsewhere (a launch sync,
+   * a resume) or with one that ended in a failure.
+   */
+  const updatingFeeds = $derived(reader.refreshingEveryAccount || reader.sync.active);
+  const updateText = $derived(
+    reader.sync.active && reader.sync.total > 0
+      ? `Updating ${reader.sync.done}/${reader.sync.total}…`
+      : updatingFeeds
+        ? "Updating…"
+        : "Update feeds",
+  );
+  const updateLabel = $derived(
+    updatingFeeds ? "Checking every feed for new posts" : "Check every feed for new posts",
+  );
+
+  /**
    * Image URLs that failed to load. A dead icon falls back to the letter tile
    * instead of leaving a broken-image gap in the list, and the failure is
    * remembered against the URL, so a feed whose icon changes is tried again.
@@ -428,7 +519,39 @@
   }
 
   async function open(streamId: string, title: string) {
+    // Picking a feed is a request to see that feed. Buzz is a sibling mode that
+    // owns pane 2 while it is open, so leaving it open is what kept the stories
+    // on screen after a tap — on a phone, 2-pane mode sat on Buzz while the feed
+    // the reader had just chosen was nowhere. Leaving Buzz is one boolean.
+    if (buzz.active) buzz.close();
     await focused.openStream(streamId, title);
+  }
+
+  /**
+   * A feed picked from inside a Buzz topic.
+   *
+   * The same act as a feed row, with one difference the owner asked for: the
+   * section stays open. Pressing a feed is how you leave the stories for that
+   * feed; it is not a request to shut the list you were reading the topics in.
+   * One boolean used to do both jobs, so the only feed tap inside Buzz collapsed
+   * the thing it was navigating from. In one panel the feed unfolds where the
+   * row sits, exactly as its own row would; everywhere else it opens in the
+   * posts pane.
+   */
+  async function openBuzzFeed(feed: { id: string; title: string }): Promise<void> {
+    buzz.leaveStories();
+    if (!inlinePosts) {
+      await focused.openStream(feed.id, feed.title);
+      return;
+    }
+    if (expandedFeed === feed.id) {
+      reader.setExpandedFeed(null);
+      return;
+    }
+    reader.setExpandedFeed(feed.id);
+    await reader.openStream(feed.id, feed.title);
+    await tick();
+    pinFeed(feed.id);
   }
 
   /**
@@ -439,7 +562,7 @@
    * is a press that did nothing.
    */
   function toggleBuzz(): void {
-    if (buzz.active) {
+    if (buzz.sectionOpen) {
       buzz.close();
       return;
     }
@@ -607,6 +730,9 @@
       reader.setExpandedFeed(null);
       return;
     }
+    // Same rule as `open`: a feed tap asks for that feed, so Buzz — which owns
+    // the posts pane while it is open — gets out of the way first.
+    if (buzz.active) buzz.close();
     reader.setExpandedFeed(feed.id);
     await reader.openStream(feed.id, feed.title);
     await tick();
@@ -711,22 +837,6 @@
     const offset =
       row.getBoundingClientRect().top - feedTree.getBoundingClientRect().top + feedTree.scrollTop;
     feedTree.scrollTo({ top: Math.max(0, offset - 8) });
-  }
-
-  /**
-   * From a search hit, in one panel: the results are the list, so choosing one
-   * has to leave the search and put the feed in front of you, unfolded — the
-   * post-inside-a-post case (text matches) lands on the feed that holds it.
-   */
-  function jumpTo(feed: Subscription) {
-    search.clear();
-    const category = reader.categories.find((group) =>
-      group.feeds.some((child) => child.id === feed.id),
-    );
-    if (category !== undefined && reader.isCategoryCollapsed(category.id)) {
-      reader.toggleCategory(category.id);
-    }
-    void toggleFeed(feed);
   }
 
   /**
@@ -886,7 +996,12 @@
     const ask = chrome.addFeedAsk;
     if (ask === asked) return;
     asked = ask;
+    // Read before `startAdding`, which moves the phone to this column: a URL
+    // that arrived with the press is the reason the form is open, and it must be
+    // in the field before the box is fitted to its height.
+    const value = chrome.addFeedUrl;
     startAdding();
+    if (value !== "") feedUrl = value;
   });
 
   function onFeedPointerDown(event: PointerEvent, feed: Subscription) {
@@ -1205,6 +1320,29 @@
     {#if phoneSidebar}
       <ThemeToggle size={30} />
     {/if}
+    <!-- Locked, the band folds itself away and the pin used to be a whole row
+         of its own above the caret: on a phone that was a third bar between the
+         search field and the tree for one glyph. It is the same mark in the
+         same row as the field and the day/night switch, so the row reads as the
+         sidebar's controls rather than as a control that lost its place. The
+         band keeps its own pin on every other device (see `SidebarBand`). -->
+    {#if phoneSidebar && reader.hiddenLocked}
+      <button
+        class="find-pin"
+        class:on={reader.pinView !== "without"}
+        class:only={reader.pinView === "only"}
+        onclick={() => void reader.cyclePinView()}
+        title={`Pinned: ${reader.pinnedCount} — click to change the pin filter`}
+        aria-label={`Pinned: ${reader.pinnedCount}`}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 3h6l-1 6 4 4H6l4-4-1-6zM12 13v8" />
+          {#if reader.pinView === "without"}
+            <path d="M4 4l16 16" />
+          {/if}
+        </svg>
+      </button>
+    {/if}
   </div>
 
   <!-- The band, and nothing else. The day / night switch used to sit beside it on
@@ -1348,11 +1486,21 @@
         <!-- Results keep their category around them. A category is the frame a
              feed list is read in, so a feed found by name still sits under its
              heading holding only what matched — and a heading that matched by
-             name brings all of its feeds with it. -->
+             name brings all of its feeds with it. The heading is a button: the
+             reader can see the category's posts from here, which is the same
+             press the heading makes in the tree. -->
         {#each hitGroups as group (group.id)}
           <div class="section">
             <div class="group">
-              <div class="row group-title search-title" class:pinned={reader.isCategoryPinned(group.label)}>
+              <button
+                class="row group-title search-title"
+                class:pinned={reader.isCategoryPinned(group.label)}
+                class:active={openStreamId === group.id}
+                class:unfolded={inlinePosts && expandedFeed === group.id}
+                data-inline-row={group.id}
+                aria-expanded={inlinePosts ? expandedFeed === group.id : undefined}
+                onclick={() => void openHitCategory(group)}
+              >
                 {#if reader.isCategoryPinned(group.label)}
                   <svg class="pin" viewBox="0 0 24 24" role="img" aria-label={words.count}>
                     <path d={MARKER_PATH} />
@@ -1363,13 +1511,19 @@
                   <span class="why">{group.hits.length} of {group.total}</span>
                 {/if}
                 <span class="count">{reader.countFor(group.id)}</span>
-              </div>
+              </button>
             </div>
+            {#if inlinePosts && expandedFeed === group.id}
+              <ArticleList nested />
+            {/if}
             {#each group.hits as hit (hit.feed.id)}
               <button
                 class="row feed hit"
                 class:active={openStreamId === hit.feed.id}
-                onclick={() => (inlinePosts ? jumpTo(hit.feed) : open(hit.feed.id, hit.feed.title))}
+                class:unfolded={inlinePosts && expandedFeed === hit.feed.id}
+                data-inline-row={hit.feed.id}
+                aria-expanded={inlinePosts ? expandedFeed === hit.feed.id : undefined}
+                onclick={() => void openHitFeed(hit.feed)}
               >
                 <span class="label">{hit.feed.title}</span>
                 {#if hit.via === "text" && hit.postTitle}
@@ -1377,6 +1531,28 @@
                 {/if}
                 <span class="count">{reader.countFor(hit.feed.id)}</span>
               </button>
+              <!-- The posts that matched are rows of their own: a post is what
+                   the reader asked for, so pressing one opens that post rather
+                   than a feed with the post somewhere inside it. They step aside
+                   once the feed's own posts are open, since that list is the
+                   same posts in full. -->
+              {#if hit.posts !== undefined && !(inlinePosts && expandedFeed === hit.feed.id)}
+                {#each hit.posts as post (post.id)}
+                  <button
+                    class="row hit-post"
+                    title={post.snippet ?? post.title}
+                    onclick={() => void openHitPost(hit.feed, post)}
+                  >
+                    <span class="label">{post.title || "(untitled)"}</span>
+                    {#if post.snippet !== null}
+                      <span class="why">{post.snippet}</span>
+                    {/if}
+                  </button>
+                {/each}
+              {/if}
+              {#if inlinePosts && expandedFeed === hit.feed.id}
+                <ArticleList nested />
+              {/if}
             {/each}
         </div>
       {/each}
@@ -1404,8 +1580,8 @@
   <div class="section buzz-section">
     <button
       class="row strong buzz-toggle"
-      class:active={buzz.active}
-      aria-expanded={buzz.active}
+      class:active={buzz.sectionOpen}
+      aria-expanded={buzz.sectionOpen}
       title="Stories more than one feed is carrying"
       onclick={toggleBuzz}
     >
@@ -1413,12 +1589,12 @@
         <svg viewBox="0 0 24 24"><path d="M13.5 2 4 13.6h6.1L8.6 22 20 10.2h-6.4z" /></svg>
       </span>
       <span class="label">Buzz</span>
-      {#if buzz.active && buzz.count > 0}
+      {#if buzz.sectionOpen && buzz.count > 0}
         <span class="count">{buzz.count}</span>
       {/if}
     </button>
 
-    {#if buzz.active}
+    {#if buzz.sectionOpen}
       <!-- Collapsed by default: the section opens as names, not a wall of
            feeds. The chevron is the only thing that unfolds a row, so reaching
            for the name never opens two things at once. -->
@@ -1467,14 +1643,13 @@
 
           {#if unfolded}
             {#each buzz.feedsFor(topic.id) as feed (feed.id)}
-              <!-- A feed here is a feed: pressing it leaves Buzz and shows that
-                   feed's posts, exactly as its own row would. -->
+              <!-- A feed here is a feed: pressing it hands the posts pane to
+                   that feed. The section stays open, because this list is what
+                   the reader is navigating from — a tap that collapsed it was
+                   throwing away the only way back. -->
               <button
                 class="row buzz-feed"
-                onclick={() => {
-                  buzz.close();
-                  void open(feed.id, feed.title);
-                }}
+                onclick={() => void openBuzzFeed(feed)}
               >
                 <span class="label">{feed.title}</span>
                 <span class="count">{feed.items}</span>
@@ -1809,6 +1984,33 @@
 
 
 
+  <!-- Updating, where the other whole-library actions live: a word, not a
+       glyph. The sync mark in the title bar is a small target with no word on
+       it; this says what it does, and it is a row of its own outside the
+       scrolling list, so a thumb reaching for the first feed cannot land on it.
+       It updates every feed of every account in the window (the header's mark
+       updates the one being read), and it is disabled while a pass is running,
+       with the count as its own answer. Not drawn for an empty library: there
+       is nothing to update, and the block below is the only thing to read. -->
+  {#if !emptyLibrary}
+    <button
+      class="update-feeds"
+      class:busy={updatingFeeds}
+      disabled={updatingFeeds}
+      onclick={() => void reader.refreshAll("manual")}
+      aria-label={updateLabel}
+      title={updateLabel}
+    >
+      <svg class="upd" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M20.5 12a8.5 8.5 0 0 1-14.8 5.7" />
+        <path d="M3.5 12a8.5 8.5 0 0 1 14.8-5.7" />
+        <path d="M18.3 2.9v3.8h-3.8" />
+        <path d="M5.7 21.1v-3.8h3.8" />
+      </svg>
+      <span>{updateText}</span>
+    </button>
+  {/if}
+
   <!-- The footer, unless the empty library is introducing itself above: that
        block carries the same two ways in, so drawing both would be the panel
        saying one thing twice. The form still lives here, which is why the gate
@@ -1985,12 +2187,16 @@
     overflow: hidden;
     font-size: 10.5px;
     line-height: 1.3;
-    /* Low: the words sit just above the glass, and only the strip under the
-       home indicator is left to it. Centred, because a row of two counts is not
-       a list and the left edge is not where it belongs. The side padding is the
-       same on both sides, so "closer to the edge" can only ever mean "the line
-       was too wide". */
-    padding: 3px 10px max(2px, calc(var(--safe-bottom) - 26px));
+    /* The row clears the home indicator, it does not sit in it.
+       It used to spend most of the inset (`safe - 26px`), so the hairline and
+       the words landed in the curve at the bottom of the glass — the owner's
+       report was that the line "cuts into the curve and looks bad". The inset
+       is what the system reserved and has nothing of the app in it, so the whole
+       row is lifted by it plus its own 3px: the line then sits on the flat part
+       of the screen and the strip below is the one iOS owns. Centred, because a
+       row of two counts is not a list and the left edge is not where it
+       belongs; the side padding is the same on both sides. */
+    padding: 3px 10px calc(var(--safe-bottom) + 3px);
     border-top: 1px solid var(--edge-soft);
   }
 
@@ -2434,6 +2640,21 @@
   .group-title .label {
     font-weight: 600;
     text-transform: none;
+    /* Indenting an open category is a move, not a jump: the step in and the step
+       back take the same 120ms every other small shift in the sidebar takes. */
+    transition: padding-left 0.12s ease;
+  }
+
+  /* The open category says so in two ways, and the second one survives a glance:
+     the row is filled and outlined (`.row.active`), and its name sits a few
+     pixels in from the names that are not open. It is the same row whether the
+     posts were opened into pane 2 or by a double tap in one-pane — both set the
+     stream, and `active` is the stream — so the step in happens exactly when the
+     category's posts are the ones on screen. Padding, not a transform: the label
+     is the flexed, ellipsised child, so the indent moves the text and leaves the
+     row's box, its caret and its count where they were. */
+  .row.group-title.active .label {
+    padding-left: 5px;
   }
 
   /* Pinned: the title takes the logo's blue, the row keeps a blue outline, a
@@ -2552,6 +2773,10 @@
   .open:hover {
     color: var(--text);
     background: var(--hover);
+  }
+
+  .open:active {
+    transform: scale(0.95);
   }
 
   .open .count {
@@ -2807,6 +3032,10 @@
     background: var(--hover);
   }
 
+  .find-deep:active {
+    transform: scale(0.95);
+  }
+
   /* Quiet until wanted: the mode mark is dim in an idle field and states itself
      only when it is on. */
   .find-deep {
@@ -2890,6 +3119,51 @@
     stroke-linejoin: round;
   }
 
+  /* The pin in the locked phone row: the band's own control at the field's
+     height. It keeps the band's tone, so "Active"/"Only" still read at a glance
+     and "Hidden" still looks switched off. Only drawn on a phone (the band keeps
+     its pin everywhere else), so no device query is needed here. */
+  .find-pin {
+    --tone: var(--tone-pinned, var(--accent));
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .find-pin.on {
+    background: color-mix(in srgb, var(--tone) 11%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 32%, transparent);
+    color: var(--tone);
+  }
+
+  .find-pin.only {
+    --tone: color-mix(in srgb, var(--tone-pinned, var(--accent)) 68%, #fff);
+  }
+
+  .find-pin:active {
+    transform: scale(0.95);
+  }
+
+  .find-pin svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   /* The portrait mark is the same quiet control as the paragraph mark, with a
      glyph instead of a character: it inherits the size, the dimming and the
      "on" state, and only the drawing belongs to it. */
@@ -2927,10 +3201,41 @@
     color: var(--muted);
   }
 
-  /* The result heading is a label, not a control: it names the frame the rows
-     under it are drawn in. The "2 of 7" says the category is only partly here. */
+  /* A matched post is a row of its own under the feed that holds it: stepped in
+     like a child row, two lines tall — the post, and the line the query landed
+     on, so the row says why it is here. */
+  .hit-post {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    padding-left: 26px;
+    row-gap: 2px;
+  }
+
+  .hit-post .label {
+    flex: 1 1 100%;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+  }
+
+  .hit-post .why {
+    flex: 1 1 100%;
+    max-width: 100%;
+    font-size: 10.5px;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow: hidden;
+  }
+
+  /* The result heading opens the category's posts, so it is a control now: it
+     keeps the label's quiet look and gets the pointer a button has. */
   .search-title {
-    cursor: default;
+    cursor: pointer;
     padding-right: 12px;
   }
 
@@ -2948,11 +3253,15 @@
     display: contents;
   }
 
+  /* The band is the rail's only child now that the day / night switch lives in
+     the title bar, so the rail carries no padding of its own: any it kept became
+     a stripe of nothing on one side, and the band sat left of the search field
+     above it instead of under it. Both states wear the same 8px the field wears,
+     so the column reads straight and folding the band cannot move its handle. */
   :global(html[data-device="phone"]) .rail {
     display: flex;
     align-items: stretch;
     gap: 4px;
-    padding-right: 10px;
   }
 
   /* A thumb's target, drawn around a 20px glyph: the switch keeps its size and
@@ -3083,6 +3392,78 @@
 
   /* Compact, because it is furniture: two rows and a file name, no scroll, and
      every pixel it takes comes straight out of the tree. */
+  /* The update row: full width, one rule above it, and the sync tone so it is
+     the same signal as the mark in the title bar without being the same glyph
+     alone. Pressing it is a fetch, not a change to the list, so it takes the
+     sync colour and a plain border rather than the accent of a primary action. */
+  .update-feeds {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    width: calc(100% - 20px);
+    margin: 4px 10px 0;
+    padding: 7px 9px;
+    border: 1px solid color-mix(in srgb, var(--tone-sync) 26%, var(--border));
+    border-radius: 7px;
+    background: none;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .update-feeds:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tone-sync) 10%, transparent);
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--tone-sync) 55%, transparent);
+  }
+
+  .update-feeds:focus-visible {
+    outline: 2px solid var(--tone-sync);
+    outline-offset: 1px;
+  }
+
+  .update-feeds:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .update-feeds:disabled {
+    cursor: default;
+    color: var(--tone-sync);
+  }
+
+  .update-feeds .upd {
+    flex: 0 0 auto;
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* The same turn the header's mark makes, so "working" reads the same in both
+     places — and it stops when the pass has its answer, which is when the count
+     in the label does too. */
+  .update-feeds.busy .upd {
+    animation: update-turn 1.1s linear infinite;
+  }
+
+  @keyframes update-turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .update-feeds.busy .upd {
+      animation: none;
+    }
+  }
+
   .add {
     flex: none;
     padding: 5px 12px 8px;
@@ -3164,6 +3545,10 @@
   .add-open:hover {
     background: var(--hover);
     color: var(--text);
+  }
+
+  .add-open:active {
+    transform: scale(0.97);
   }
 
   /* One line by default; the height is set from the content by `fitFeedBox`,
@@ -3332,6 +3717,10 @@
     color: var(--text);
     background: var(--hover);
     border-color: var(--border);
+  }
+
+  .opml-export:active:not(:disabled) {
+    transform: scale(0.97);
   }
 
   .opml-import.busy,

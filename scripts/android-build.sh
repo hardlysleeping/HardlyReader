@@ -100,6 +100,21 @@ if [ "$PATCHED" = "1" ]; then
 fi
 # ---------------------------------------------------------------------------
 
+# --- the Keystore store (see android/SecureStore.kt) -------------------------
+# The Kotlin class is committed at android/SecureStore.kt because the tauri
+# android init step regenerates gen/android: copying it here is what keeps it in
+# the app source set, exactly like the iOS pipeline copying ios files into the app
+# target. No apostrophes in this comment on purpose: it lives inside a
+# single-quoted shell string.
+STORE_DIR="src-tauri/gen/android/app/src/main/java/ing/hardlysleep/hardlyreader"
+if [ -d "$STORE_DIR" ] && [ -f android/SecureStore.kt ]; then
+  cp -v android/SecureStore.kt "$STORE_DIR/SecureStore.kt"
+else
+  echo "ERROR: $STORE_DIR missing, or android/SecureStore.kt not in the tree" >&2
+  exit 1
+fi
+# ---------------------------------------------------------------------------
+
 TARGET_FLAGS=()
 for t in $TARGETS; do TARGET_FLAGS+=(--target "$t"); done
 

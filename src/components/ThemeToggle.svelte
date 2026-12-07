@@ -17,8 +17,8 @@
    */
   let { size = 20 }: { size?: number } = $props();
 
-  /* Every dark page counts here, OLED Black included: from it the button must
-     offer the light, not "dark" again. */
+  /* The dark page is black, so from it the button must offer the light, not
+     "dark" again. */
   const isDark = $derived(
     isDarkChoice(
       theme.current.mode,
@@ -74,6 +74,10 @@
   .mode:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 1px;
+  }
+
+  .mode:active {
+    transform: scale(0.95);
   }
 
   .mode svg {

@@ -102,6 +102,50 @@ workflows:
             }
           done
           echo "the native files are in the app target"
+      - name: Add the share extension
+        script: |
+          set -euo pipefail
+          # The Safari share sheet is a second binary inside the app, and like the
+          # Swift half above it cannot live only in the repo: the Xcode project is
+          # regenerated from Tauri's template on every run. So the sources are
+          # copied beside the app's, and `scripts/ios-add-extension.rb` merges the
+          # target into the generated project.yml before XcodeGen runs.
+          cp -Rv src-tauri/ios/SubscribeExtension src-tauri/gen/apple/
+          ruby scripts/ios-add-extension.rb src-tauri/gen/apple
+          cd src-tauri/gen/apple
+          set -- *.xcodeproj
+          PROJ="$1"
+          XCODEGEN=$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)
+          "$XCODEGEN" generate --spec project.yml
+          # A target that is in project.yml but not in the pbxproj compiles
+          # nothing and says nothing, so the generated project is asked directly.
+          for expected in "HardlyReaderSubscribe" "appex"; do
+            if grep -q "$expected" "$PROJ/project.pbxproj"; then
+              echo "project contains: $expected"
+            else
+              echo "project is missing: $expected"
+              exit 1
+            fi
+          done
+          echo "the share extension is a target of the app"
+      - name: Allow saving pictures to Photos
+        script: |
+          set -euo pipefail
+          # iOS does not merely refuse a photo-library write without this key — it
+          # TERMINATES the app. The system's own long-press menu on an image
+          # offers "Save to Photos", so the app could be killed by a menu none of
+          # our code draws; the reader reported exactly that. The key is written
+          # here and again onto the packaged product, because `tauri ios build`
+          # regenerates the plist (measured on the last IPA).
+          PLIST=$(find src-tauri/gen/apple -name 'Info.plist' -not -path '*/build/*' -not -path '*SubscribeExtension*' -print -quit)
+          [ -n "$PLIST" ] || { echo "no app Info.plist in gen/apple"; exit 1; }
+          echo "plist: $PLIST"
+          if /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$PLIST" >/dev/null 2>&1; then
+            echo "NSPhotoLibraryAddUsageDescription already declared"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :NSPhotoLibraryAddUsageDescription string "Saves a picture you chose from an article to your photo library."' "$PLIST"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$PLIST"
       - name: Let the app hide the status bar
         script: |
           set -euo pipefail
@@ -120,6 +164,26 @@ workflows:
             /usr/libexec/PlistBuddy -c 'Add :UIViewControllerBasedStatusBarAppearance bool false' "$PLIST"
           fi
           /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$PLIST"
+      - name: Declare the subscribe URL scheme
+        script: |
+          set -euo pipefail
+          # `hardlyreader://subscribe?feed=…` is how the share extension hands a
+          # feed to the app; without this declaration iOS drops the URL and the
+          # feature is a button that does nothing. Same reason as the status bar
+          # above: the Info.plist is a build product.
+          PLIST=$(find src-tauri/gen/apple -name 'Info.plist' -not -path '*/build/*' -not -path '*SubscribeExtension*' -print -quit)
+          [ -n "$PLIST" ] || { echo "no app Info.plist in gen/apple"; exit 1; }
+          echo "plist: $PLIST"
+          if /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$PLIST" >/dev/null 2>&1; then
+            echo "CFBundleURLTypes already declared"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes array' "$PLIST"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0 dict' "$PLIST"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLName string ing.hardlysleep.hardlyreader' "$PLIST"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes array' "$PLIST"
+            /usr/libexec/PlistBuddy -c 'Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string hardlyreader' "$PLIST"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$PLIST"
       - name: Build unsigned .app
         script: |
           set -euo pipefail
@@ -141,6 +205,26 @@ workflows:
           [ -n "$APP" ] || { echo "no .app was produced"; exit 1; }
           APP="$(cd "$(dirname "$APP")" && pwd)/$(basename "$APP")"
           echo "app=$APP"
+          # `tauri ios build` regenerates the app's Info.plist, so the key the
+          # pre-build step wrote is not in the product: measured on this IPA,
+          # CFBundleURLTypes survived (tauri.conf.json declares it) while
+          # UIViewControllerBasedStatusBarAppearance was gone. Set it on the app
+          # that is about to be zipped, and print what landed.
+          if /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$APP/Info.plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Set :UIViewControllerBasedStatusBarAppearance false' "$APP/Info.plist"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :UIViewControllerBasedStatusBarAppearance bool false' "$APP/Info.plist"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :UIViewControllerBasedStatusBarAppearance' "$APP/Info.plist"
+          # The photo-library key has to be on the product too, and for a harder
+          # reason than the status bar: iOS kills the app on the first write
+          # without it. Written before the build and again here, and read back.
+          if /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Set :NSPhotoLibraryAddUsageDescription "Saves a picture you chose from an article to your photo library."' "$APP/Info.plist"
+          else
+            /usr/libexec/PlistBuddy -c 'Add :NSPhotoLibraryAddUsageDescription string "Saves a picture you chose from an article to your photo library."' "$APP/Info.plist"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :NSPhotoLibraryAddUsageDescription' "$APP/Info.plist"
           rm -rf "$CM_BUILD_DIR/build/ipa"; mkdir -p "$CM_BUILD_DIR/build/ipa/Payload"
           cp -R "$APP" "$CM_BUILD_DIR/build/ipa/Payload/"
           cd "$CM_BUILD_DIR/build/ipa"
@@ -159,7 +243,11 @@ workflows:
           # exit on its first match, close the pipe, and turn a match into a
           # SIGPIPE failure under pipefail.
           strings -a "$BIN" > "$CM_BUILD_DIR/build/binary-strings.txt"
-          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-status-bar-1; do
+          # Markers are STRING LITERALS, never Rust/ObjC function names: the
+          # release profile strips symbols, so a linked `hr_keychain_get` is
+          # invisible to `strings` while its marker constant survives. One run was
+          # spent discovering that the hard way.
+          for symbol in hardlyreader-share-sheet-1 share_sheet hardlyreader-save-photo-1 save_photo hardlyreader-status-bar-1 hardlyreader-keychain-1; do
             if grep -q -- "$symbol" "$CM_BUILD_DIR/build/binary-strings.txt"; then
               echo "found in the binary: $symbol"
             else
@@ -167,5 +255,22 @@ workflows:
               exit 1
             fi
           done
+          # And the extension: an .appex that was never embedded is a share sheet
+          # Safari does not offer, which looks exactly like a working build until
+          # someone tries it on a phone.
+          APPEX="$APP/PlugIns/HardlyReaderSubscribe.appex"
+          [ -d "$APPEX" ] || { echo "no share extension at $APPEX"; find "$APP" -name '*.appex' || true; exit 1; }
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APPEX/Info.plist")
+          strings -a "$APPEX/$EXEC" > "$CM_BUILD_DIR/build/appex-strings.txt"
+          for symbol in hardlyreader-subscribe-extension-1 SubscribeViewController FeedDiscovery; do
+            if grep -q -- "$symbol" "$CM_BUILD_DIR/build/appex-strings.txt"; then
+              echo "found in the extension: $symbol"
+            else
+              echo "MISSING from the extension: $symbol"
+              exit 1
+            fi
+          done
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APPEX/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$APP/Info.plist"
     artifacts:
       - build/HardlyReader-unsigned.ipa

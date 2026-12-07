@@ -328,7 +328,7 @@
        what the curtain covers. The arrow points up while the controls are
        showing and down while they are hidden, so the direction always describes
        what a click will do. -->
-  {#if locked}
+  {#if locked && layout.device !== "phone"}
     <!-- The pin, on its own strip above the caret and everything the curtain
          covers.
          It was folded away with the rest for a while, on the argument that a
@@ -340,6 +340,10 @@
          band (`collapseBandForLock`), which is why this sits *outside* the reveal
          rather than in the compact row: folded, the band is a caret, and the pin
          stays under the thumb.
+         **Not on a phone.** There the pin is the same mark in the sidebar's
+         search row, beside the day/night switch (`Sidebar`), because a whole
+         strip for one glyph was a third bar between the field and the tree. The
+         window has no such row to put it in and keeps this strip.
          It sits *above* the caret on the owner's word (2026-11-07): the handle
          you fold with belongs at the bottom of the strip, under the things it
          folds, not on top of them.
@@ -372,9 +376,10 @@
     {#if locked}
       <!-- Locked: the band compacts to low-key glyphs on a quieter face. The
            eye is not among them — a bare eye still says a filter exists — and no
-           word is drawn. The pin is not here either: it keeps its own strip above
-           this row (see the caret's own comment), because a phone folds the whole
-           band the moment the lock lands. What is left is the way back in. -->
+           word is drawn. The pin is not here either: a window keeps it on its own
+           strip above this row (see the caret's own comment), and a phone puts it
+           in the search row, because a phone folds the whole band the moment the
+           lock lands. What is left is the way back in. -->
       <div class="band compact">
         <span class="seat" aria-hidden="true"></span>
         <button
@@ -625,27 +630,22 @@
     opacity: 0.85;
   }
 
-  /* Folded, it is the pane's width, edge to edge, and it sits closer to the
-     search row than the open band does. The rail's right padding exists to keep
-     the day/night switch off the glass while the controls are showing; folded
-     there is no switch beside it, so the same padding left an 11px stripe of
-     nothing at the end of a hairline — invisible on a flat colour, obvious
-     against a picture. */
+  /* Folded, it is the pane's width and it sits closer to the search row than the
+     open band does. It wears the same 8px inset as the open band and as the
+     search field, so folding it does not slide the caret sideways: the handle is
+     the same width in both states, in the same place. */
   :global(html[data-device="phone"]) .bandbox.collapsed {
-    /* Right, the rail's own 10px of padding is taken back: that padding exists
-       to keep the day/night switch off the glass, and folded there is no switch
-       beside the handle. A negative margin rather than a rule on the rail,
-       because the rail is another component's box and this one is ours. */
-    margin: 0 -10px 0 0;
+    margin: 0 8px 0;
   }
 
-  /* On a phone the band shares a row with the day / night switch (the rail in
-     `Sidebar`), so it takes the width that is left instead of a margin of its
-     own on the right: the rail's padding is what keeps the pair off the edge. */
+  /* On a phone the band is the whole row: the rail in `Sidebar` stretches it, and
+     it wears the same 8px inset the search field above it wears — equal on both
+     sides, so the three seats sit centred under the field instead of ending short
+     of the right edge with a stripe of nothing beside them. */
   :global(html[data-device="phone"]) .bandbox {
     flex: 1 1 auto;
     min-width: 0;
-    margin: 0 0 6px;
+    margin: 0 8px 6px;
   }
 
   /* Open or folded, the handle sits in the same place: the strip across the top
@@ -1057,8 +1057,7 @@
   :global(:root:not([data-theme])) .lbl {
     color: color-mix(in srgb, var(--tone) 64%, #04121c);
   }
-  :global([data-theme="dark"]) .lbl,
-  :global([data-theme="oled"]) .lbl {
+  :global([data-theme="dark"]) .lbl {
     color: var(--tone);
   }
   @media (prefers-color-scheme: dark) {

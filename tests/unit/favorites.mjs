@@ -63,6 +63,7 @@ function buildReadingModule() {
     .replaceAll('"../lib/settings-scope"', JSON.stringify(absolute("src/lib/settings-scope.ts")))
     .replaceAll('"../lib/identity-key"', JSON.stringify(absolute("src/lib/identity-key.ts")))
     .replaceAll('"../lib/add-feeds"', JSON.stringify(absolute("src/lib/add-feeds.ts")))
+    .replaceAll('"../lib/subscribe-feeds"', JSON.stringify(absolute("src/lib/subscribe-feeds.ts")))
     .replaceAll('"../lib/feed-move"', JSON.stringify(absolute("src/lib/feed-move.ts")));
   mkdirSync(GEN_DIR, { recursive: true });
   const out = join(GEN_DIR, "reading.mjs");
@@ -158,6 +159,7 @@ function buildReaderModule() {
     .replaceAll('"../lib/settings-scope"', JSON.stringify(absolute("src/lib/settings-scope.ts")))
     .replaceAll('"../lib/identity-key"', JSON.stringify(absolute("src/lib/identity-key.ts")))
     .replaceAll('"../lib/add-feeds"', JSON.stringify(absolute("src/lib/add-feeds.ts")))
+    .replaceAll('"../lib/subscribe-feeds"', JSON.stringify(absolute("src/lib/subscribe-feeds.ts")))
     .replaceAll('"../lib/opml"', JSON.stringify(absolute("src/lib/opml.ts")))
     .replaceAll('"../lib/extract-ledger"', JSON.stringify(absolute("src/lib/extract-ledger.ts")))
     .replaceAll('"../lib/full-text"', JSON.stringify(absolute("src/lib/full-text.ts")))
@@ -165,6 +167,7 @@ function buildReaderModule() {
     .replaceAll('"../lib/marks"', JSON.stringify(absolute("src/lib/marks.ts")))
     .replaceAll('"../api/aggregate"', JSON.stringify(absolute("src/api/aggregate.ts")))
     .replaceAll('"../lib/feed-groups"', JSON.stringify(absolute("src/lib/feed-groups.ts")))
+    .replaceAll('"../lib/reading-list"', JSON.stringify(absolute("src/lib/reading-list.ts")))
     .replaceAll('"../api/registry"', JSON.stringify(absolute("src/api/registry.ts")));
 }
 
