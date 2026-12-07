@@ -4,6 +4,48 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.46] — 2026-12-06
+
+### Added
+
+- **A server's library can be copied onto this device.** Settings → Copy a server's
+  library captures the feeds, the arrangement and the stars from a FreshRSS login and
+  writes them locally, so a reader can leave the server behind without losing the shape
+  of what it had arranged. The copy is named before anything is written, and a copy
+  fills an arrangement that says nothing rather than one that already says something.
+- **Search opens what you clicked, and pictures can be kept.** A result now leads to the
+  article it named instead of the feed it came from, and a picture in an article can be
+  saved.
+
+### Changed
+
+- **A page with no wallpaper is no longer a flat page.** Texture — Off, Ink or Paper —
+  fills the slot the picture treatment made with a drawn domain-warped noise field,
+  rasterised once at 384px and stretched, and used as a mask so one drawing serves both
+  the dark and the light page. A tint change is a property write, not a redraw.
+- **The session token lives in the OS store, not in localStorage.** iOS uses the
+  Keychain (`ThisDeviceOnly`, so a token never rides a backup to another phone) and
+  Android uses a Keystore-encrypted file; every other platform keeps an owner-only file
+  in the app's data directory, and the page reads it back through one seam that says
+  which answered. A legacy record is migrated on the first launch — nobody is signed
+  out.
+- **A store that lost its values no longer signs the reader out.** A re-signed iOS app
+  reads the Keychain under a new identity and can find it empty; the record keeps a copy
+  beside the store, so the login survives.
+
+### Fixed
+
+- **Picking a feed leaves Buzz.** On a phone in two-pane mode, Buzz kept pane 2 and the
+  feed just chosen was nowhere; both feed taps close it first.
+- **A phone's panes are full-bleed pictures with a bigger article bar**, the pin sits in
+  the search row, the reading list follows the sidebar, and the counts row clears the
+  home indicator instead of sitting in it.
+
+### Notes
+
+- A removed feed waits thirty days before it is really gone; the record is a receipt
+  that Restore can use. Documented in `docs/feed-removal.md`.
+
 ## [0.6.45] — 2026-11-19
 
 ### Changed
