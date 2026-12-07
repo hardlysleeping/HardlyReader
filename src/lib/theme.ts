@@ -13,6 +13,8 @@
  * which CSS silently drops.
  */
 
+import type { TextureKind } from "./texture";
+
 export type ThemeMode = "dark" | "light" | "system";
 
 /**
@@ -77,6 +79,22 @@ export interface Theme {
   bg: string | null;
   /** A picture behind everything, already downscaled, as a data URL. */
   bgImage: string | null;
+  /**
+   * The drawn ground, for a reader who has no picture.
+   *
+   * It fills the same slot: `ink` is a folded wash with contour ridges, `paper`
+   * a flat tint with a mottle in it. Drawn once at `TEXTURE_SIZE` and stretched
+   * by `cover`, so it costs nothing while scrolling — see `lib/texture.ts`.
+   */
+  bgTexture: TextureKind | "off";
+  /**
+   * What colour the ground is drawn in.
+   *
+   * `"theme"` follows the accent, so a colour change reaches the wash with no
+   * second picker; `"picture"` takes its hue from the wallpaper (a blue photo
+   * gets a blue wash); anything else is a colour the reader chose.
+   */
+  bgTint: string;
   /** How far the picture is out of focus, in px. */
   bgBlur: number;
   /** A veil of the page colour over the picture, as a percentage. */
@@ -130,6 +148,9 @@ export const DEFAULT_THEME: Theme = {
   monotoneActions: false,
   bg: null,
   bgImage: null,
+  // Off: a reader who has never asked for a ground keeps the page they have.
+  bgTexture: "off",
+  bgTint: "theme",
   bgBlur: 0,
   bgDim: 0,
   bgBloom: 35,
@@ -224,6 +245,14 @@ export function parseTheme(raw: unknown): Theme {
       typeof saved.bgImage === "string" && saved.bgImage.startsWith("data:image/")
         ? saved.bgImage
         : null,
+    bgTexture:
+      saved.bgTexture === "ink" || saved.bgTexture === "paper"
+        ? saved.bgTexture
+        : DEFAULT_THEME.bgTexture,
+    bgTint:
+      saved.bgTint === "picture" || isHexColor(saved.bgTint)
+        ? String(saved.bgTint).trim().toLowerCase()
+        : DEFAULT_THEME.bgTint,
     bgBlur: clamp(saved.bgBlur, 0, MAX_BG_BLUR, DEFAULT_THEME.bgBlur),
     bgDim: clamp(saved.bgDim, 0, MAX_BG_DIM, DEFAULT_THEME.bgDim),
     bgBloom: clamp(saved.bgBloom, 0, MAX_BG_BLOOM, DEFAULT_THEME.bgBloom),

@@ -120,6 +120,17 @@
  */
 :root {
   --bg: #fdfdfd;
+  /* What a pane is filled with.
+     Normally the page's own colour, which is what a pane has always been. With a
+     drawn ground it becomes `--surface`, and that is the whole trick: `--surface`
+     is already thinned by `--glass`, so "show the ground through the panes" is
+     the same switch that thins them over a picture — one mechanism, and the
+     reader's Glass choice still decides. Panes painted `--bg` directly (the posts
+     list, the article) would otherwise be an opaque block in front of the wash. */
+  --pane-fill: var(--bg);
+  /* How much of the drawn ground the page shows. Light ink is darker than the
+     page, and 45% of the mask's own ceiling is already a wash; see `.bg-texture`. */
+  --texture-opacity: 0.45;
   /* The surface is written as a solid colour and then thinned by --glass: 100%
      is the plain panel, 82% lets a background picture through when the theme
      asks for glass. One derived value instead of two palettes. */
@@ -173,6 +184,9 @@
     --bg: #000000;
     --surface-solid: #000000;
     --bg-alt: #000000;
+    /* A ground on black is light ink at full strength: anything less is a tint
+       the panel above it eats. */
+    --texture-opacity: 0.85;
     --border: #34343e;
     --border-soft: #1d1d24;
     --hover: color-mix(in srgb, var(--accent) 14%, var(--bg));
@@ -193,6 +207,7 @@
   --bg: #000000;
   --surface-solid: #000000;
   --bg-alt: #000000;
+  --texture-opacity: 0.85;
   --border: #34343e;
   --border-soft: #1d1d24;
   --hover: color-mix(in srgb, var(--accent) 14%, var(--bg));
@@ -209,6 +224,7 @@
   --bg: #fdfdfd;
   --surface-solid: #f4f4f5;
   --bg-alt: #f4f4f5;
+  --texture-opacity: 0.45;
   --border: #d2d2d8;
   --border-soft: #e8e8ec;
   /* Hover is the accent, not a slightly darker white: #eeeef0 is a difference of
@@ -299,6 +315,65 @@ body::after {
 :root[data-bg-picture] body,
 :root[data-bg-picture] #app {
   background: transparent;
+}
+
+/* The drawn ground: the same slot as the picture, filled by arithmetic.
+   -----------------------------------------------------------------------------
+
+   One fixed layer, above the picture and its bloom (later in the document, same
+   negative depth) and under the veil, so `Dim` still governs how much of the
+   wash reaches the text. It carries no filter of its own: the field is already
+   smooth at its own size, and a blurred full-screen layer on a phone is the
+   expensive kind of free.
+
+   It fades out on its own edges (see `textureField`), so `cover` cropping a
+   square to a tall phone window never shows a straight line where the wash
+   stops.
+
+   Over a picture it is thinned rather than replaced: the photograph is the
+   subject there and the ink is structure on top of it. */
+.bg-texture {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  pointer-events: none;
+  /* The drawing is a mask and the ink is a colour, which is what lets one
+     rasterisation serve both pages: `--text` is near-black in light and
+     near-white in dark, so the mix lands *darker than the page* or *lighter than
+     it* without a second canvas. */
+  background: var(--texture-ink, currentColor);
+  -webkit-mask-image: var(--texture-image, none);
+  mask-image: var(--texture-image, none);
+  -webkit-mask-size: cover;
+  mask-size: cover;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  /* Dark ink on a white page needs a fraction of the alpha a light ink needs on
+     a black one to read as the same amount of ground; the palette says which. */
+  opacity: var(--texture-opacity, 0.45);
+}
+
+:root:not([data-bg-texture]) .bg-texture {
+  display: none;
+}
+
+:root[data-bg-picture] .bg-texture {
+  opacity: 0.45;
+}
+
+/* The page thins for a ground exactly as it does for a picture: `html` keeps
+   the fill a webview shows in its bounce, and `body`/`#app` must stop painting
+   over the layer. Kept as its own rule so the picture's block above reads as
+   one decision rather than two. */
+:root[data-bg-texture] body,
+:root[data-bg-texture] #app {
+  background: transparent;
+}
+
+:root[data-bg-texture] {
+  --pane-fill: var(--surface);
 }
 
 html,

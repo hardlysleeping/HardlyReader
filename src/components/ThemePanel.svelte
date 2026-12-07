@@ -264,6 +264,30 @@
   }
 
   /**
+   * The ink's colour as the swatch should show it.
+   *
+   * "From picture" has no hex of its own until the picture is decoded, so the
+   * swatch shows the accent — the colour the ground is drawn in until then.
+   */
+  function tintColour(): string {
+    const tint = theme.current.bgTint;
+    return /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(tint) ? tint : theme.current.accent;
+  }
+
+  /**
+   * Pick a ground.
+   *
+   * Solid panels over a wash are a wash nobody can see, so choosing one also
+   * thins them — the Glass row moves with the click rather than the ground
+   * quietly doing nothing. Off puts nothing back: a reader who wants solid
+   * panels after this sets them themselves.
+   */
+  function setTexture(kind: "off" | "ink" | "paper"): void {
+    theme.set("bgTexture", kind);
+    if (kind !== "off" && !theme.current.bgGlass) theme.set("bgGlass", true);
+  }
+
+  /**
    * A picked file, turned into a stored background.
    *
    * The input is cleared first: choosing the same file twice in a row fires no
@@ -462,6 +486,50 @@
                 title="Remove the picture"
                 disabled={theme.current.bgImage === null}
                 onclick={() => theme.set("bgImage", null)}>Clear</button>
+            </span>
+          </div>
+          <div class="row bgrow">
+            <span class="key">Texture</span>
+            <div class="seg" role="group" aria-label="A drawn background instead of a picture">
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "off"}
+                aria-pressed={theme.current.bgTexture === "off"}
+                title="No drawn background"
+                onclick={() => setTexture("off")}>Off</button>
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "ink"}
+                aria-pressed={theme.current.bgTexture === "ink"}
+                title="A folded ink wash"
+                onclick={() => setTexture("ink")}>Ink</button>
+              <button
+                class="segbtn"
+                class:on={theme.current.bgTexture === "paper"}
+                aria-pressed={theme.current.bgTexture === "paper"}
+                title="A flat tint with a mottle in it"
+                onclick={() => setTexture("paper")}>Paper</button>
+            </div>
+          </div>
+          <div class="row bgrow">
+            <span class="key">Tint</span>
+            <span class="pick">
+              <input
+                type="color"
+                value={tintColour()}
+                aria-label="Texture ink colour"
+                oninput={(event) => theme.set("bgTint", event.currentTarget.value)}
+              />
+              <button
+                class="mini"
+                title="Draw the ink in the accent colour"
+                disabled={theme.current.bgTint === "theme"}
+                onclick={() => theme.set("bgTint", "theme")}>Theme</button>
+              <button
+                class="mini"
+                title="Take the ink's colour from the picture"
+                disabled={theme.current.bgTint === "picture" || theme.current.bgImage === null}
+                onclick={() => theme.set("bgTint", "picture")}>Picture</button>
             </span>
           </div>
           <div class="row slider bgslider">

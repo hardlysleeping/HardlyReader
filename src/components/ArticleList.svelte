@@ -2353,7 +2353,9 @@
     flex-direction: column;
     min-width: 0;
     height: 100%;
-    background: var(--bg);
+    /* `--pane-fill`, not `--bg`: with a drawn ground the pane thins with the
+       rest of them so the rows scroll over it (see `app.css`). */
+    background: var(--pane-fill, var(--bg));
     border-right: 1px solid var(--edge);
   }
 
