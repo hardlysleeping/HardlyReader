@@ -356,7 +356,9 @@
     display: flex;
     min-width: 0;
     overflow: hidden;
-    background: var(--bg);
+    /* Panes slide side by side, never over each other, so a thinned layer shows
+       the ground rather than the pane it replaced. */
+    background: var(--pane-fill, var(--bg));
     transition: transform var(--slide-ms, 0ms) var(--slide-ease, ease);
   }
 

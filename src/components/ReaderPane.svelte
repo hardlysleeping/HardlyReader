@@ -1463,7 +1463,8 @@
     min-width: 0;
     height: 100%;
     overflow: hidden;
-    background: var(--bg);
+    /* Thins with the other panes when a ground is drawn behind them. */
+    background: var(--pane-fill, var(--bg));
   }
 
   /* The tapped picture, over everything the pane draws. `touch-action: none` is

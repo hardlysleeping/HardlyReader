@@ -184,7 +184,7 @@
     min-width: 0;
     min-height: 0;
     overflow: hidden;
-    background: var(--bg);
+    background: var(--pane-fill, var(--bg));
     box-shadow: inset 1px 0 0 var(--edge-soft);
   }
 

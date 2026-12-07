@@ -387,6 +387,9 @@
 <!-- The bloom layer behind everything: it belongs to the document, not to any
      screen, so it is drawn once here rather than in each view. -->
 <div class="bg-bloom" aria-hidden="true"></div>
+<!-- The drawn ground, when the theme asks for one instead of (or under) a
+     picture. Same reason it lives here: it belongs to the document. -->
+<div class="bg-texture" aria-hidden="true"></div>
 
 <main class="shell" id="content" tabindex="-1">
   <!-- First in the tab order: the reader's own chrome repeats on every screen. -->

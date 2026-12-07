@@ -9,12 +9,14 @@
  */
 import {
   DEFAULT_THEME,
+  isHexColor,
   parseTheme,
   THEME_KEY,
   themeVariables,
   type Theme,
   type ThemeMode,
 } from "../lib/theme";
+import { paintTexture, pictureTint } from "../lib/texture";
 
 class ThemeState {
   current = $state<Theme>({ ...DEFAULT_THEME });
@@ -162,6 +164,46 @@ export function apply(theme: Theme, locked = false): void {
   else delete root.dataset.bgPicture;
   if (theme.mode === "system") root.removeAttribute("data-theme");
   else root.dataset.theme = theme.mode;
+
+  // The drawn ground, in the same slot as the picture and under the same lock.
+  // `--texture-image` is set here rather than in `themeVariables` because it is
+  // not a stored value: it is a rasterisation of one, and the sliders beside it
+  // re-apply on every input event (the cache in `lib/texture.ts` is what keeps
+  // a blur drag from redrawing the field).
+  const kind = theme.bgTexture;
+  if (kind !== "off" && !(theme.bgHideWhenLocked && locked)) {
+    // The ink is a *colour*, not part of the drawing: `--text` is near-black on
+    // the light page and near-white on the dark one, so one mix follows both
+    // and the mask never has to be redrawn. A picture's hue is decoded
+    // asynchronously; until it lands the theme's mix is the ink, so the ground
+    // is never a frame of nothing.
+    const ink = isHexColor(theme.bgTint)
+      ? theme.bgTint
+      : `color-mix(in srgb, ${theme.accent} 72%, var(--text))`;
+    const url = paintTexture(kind);
+    if (url === null) {
+      root.style.setProperty("--texture-image", "none");
+      delete root.dataset.bgTexture;
+    } else {
+      root.style.setProperty("--texture-image", `url("${url}")`);
+      root.style.setProperty("--texture-ink", ink);
+      root.dataset.bgTexture = "on";
+      root.dataset.bgTint = ink;
+      if (theme.bgTint === "picture" && theme.bgImage !== null) {
+        void pictureTint(theme.bgImage).then((hex) => {
+          // Two applies can be in flight while a picture decodes; only the one
+          // the document is still showing may recolour it.
+          if (hex === null || root.dataset.bgTint !== ink) return;
+          root.style.setProperty("--texture-ink", hex);
+          root.dataset.bgTint = hex;
+        });
+      }
+    }
+  } else {
+    root.style.setProperty("--texture-image", "none");
+    delete root.dataset.bgTexture;
+    delete root.dataset.bgTint;
+  }
 }
 
 export const theme = new ThemeState();
