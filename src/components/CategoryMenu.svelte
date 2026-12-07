@@ -8,7 +8,7 @@
    * to the viewport, taking focus, arrow keys, Escape, and closing when the page
    * moves under the anchor.
    */
-  import { placeMenu, type MenuAction, type MenuModel } from "../lib/contextmenu";
+  import { checkCategoryName, placeMenu, type MenuAction, type MenuModel } from "../lib/contextmenu";
 
   /** An action that destroys a subscription rather than merely reorganising. */
   const dangerous = (action: MenuAction): boolean =>
@@ -39,6 +39,18 @@
   let measured = $state<{ x: number; y: number } | null>(null);
   const position = $derived(measured ?? { x, y });
 
+  /** The new category's name while it is being typed, and why it cannot be used. */
+  let draft = $state("");
+  let problem = $state<string | null>(null);
+  let nameEl = $state<HTMLInputElement | null>(null);
+
+  /** The categories that already exist, so a second one of the same name is refused. */
+  const taken = $derived(
+    model.destinations
+      .filter((item) => item.action.type === "move-to")
+      .map((item) => item.label),
+  );
+
   /** Items a keyboard can reach: everything drawn, minus the disabled ones. */
   function reachable(): HTMLButtonElement[] {
     if (menuEl === null) return [];
@@ -62,8 +74,11 @@
 
   $effect(() => {
     // Measured after the first paint, because the menu's size is what decides
-    // whether it hangs below the anchor or flips above it.
+    // whether it hangs below the anchor or flips above it. The move step and the
+    // naming form change that size, so they are read here too.
     const element = menuEl;
+    void model.destinations.length;
+    void model.naming;
     if (element === null) return;
     measured = placeMenu(
       { x, y },
@@ -71,6 +86,23 @@
       { width: window.innerWidth, height: window.innerHeight },
     );
   });
+
+  $effect(() => {
+    // The name field is the only thing to do in that step, so it takes the
+    // keyboard the way a dialog's first field would.
+    if (model.naming) nameEl?.focus();
+  });
+
+  /** The form's own check: nothing is sent until it passes. */
+  function submitName(event: SubmitEvent): void {
+    event.preventDefault();
+    const asked = checkCategoryName(draft, taken);
+    if (asked.problem !== null) {
+      problem = asked.problem;
+      return;
+    }
+    onselect({ type: "new-category", name: asked.name });
+  }
 
   $effect(() => {
     // The row that opened the menu should get the keyboard back when it closes;
@@ -127,6 +159,9 @@
   });
 
   function onKeydown(event: KeyboardEvent): void {
+    // A name being typed is not menu navigation: Tab moves between the field
+    // and its buttons instead of dismissing the question mid-word.
+    if (event.target instanceof HTMLInputElement) return;
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
@@ -230,6 +265,67 @@
         </button>
       {/each}
     </div>
+  {/if}
+
+  {#if model.move}
+    {@const move = model.move}
+    <div class="separator" role="separator"></div>
+    <button
+      class="item"
+      role="menuitem"
+      title={move.hint ?? ""}
+      disabled={move.disabled || busy}
+      onclick={() => onselect(move.action)}
+    >
+      <span class="option">{move.label}</span>
+    </button>
+  {/if}
+
+  {#if model.destinations.length > 0 && !model.naming}
+    <div class="separator" role="separator"></div>
+    <div role="group" aria-label="Move to">
+      <p class="group-title">Move to</p>
+      {#each model.destinations as item (item.label)}
+        <button
+          class="item"
+          role={item.action.type === "move-to" ? "menuitemradio" : "menuitem"}
+          aria-checked={item.action.type === "move-to" ? item.checked : undefined}
+          title={item.hint ?? ""}
+          disabled={item.disabled || busy}
+          onclick={() => onselect(item.action)}
+        >
+          <span class="check-glyph" aria-hidden="true">{item.checked ? "✓" : ""}</span>
+          <span class="option">{item.label}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+
+  {#if model.naming}
+    <div class="separator" role="separator"></div>
+    <form class="naming" onsubmit={submitName}>
+      <label class="group-title" for="new-category-name">New category</label>
+      <input
+        id="new-category-name"
+        class="name-field"
+        bind:this={nameEl}
+        bind:value={draft}
+        type="text"
+        autocomplete="off"
+        spellcheck="false"
+        enterkeyhint="done"
+        aria-describedby={problem === null ? undefined : "new-category-problem"}
+        aria-invalid={problem !== null}
+        oninput={() => (problem = null)}
+      />
+      {#if problem}
+        <p class="problem" id="new-category-problem" role="alert">{problem}</p>
+      {/if}
+      <div class="naming-actions">
+        <button class="item" type="submit" disabled={busy}>Create</button>
+        <button class="item" type="button" disabled={busy} onclick={() => onselect({ type: "cancel-move" })}>Back</button>
+      </div>
+    </form>
   {/if}
 
   {#if model.remove}
@@ -359,5 +455,44 @@
     font-size: 11px;
     line-height: 1.4;
     color: var(--muted);
+  }
+
+  .naming {
+    padding: 0 4px 2px;
+  }
+
+  .name-field {
+    width: 100%;
+    margin-bottom: 6px;
+    padding: 5px 7px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--input-bg, var(--bg));
+    color: var(--text);
+    font: inherit;
+    font-size: 13px;
+  }
+
+  .name-field:focus-visible {
+    border-color: var(--accent);
+    outline: none;
+  }
+
+  .problem {
+    margin: 0 4px 6px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: #d9534f;
+  }
+
+  .naming-actions {
+    display: flex;
+    gap: 4px;
+  }
+
+  .naming-actions .item {
+    width: auto;
+    flex: 1;
+    justify-content: center;
   }
 </style>

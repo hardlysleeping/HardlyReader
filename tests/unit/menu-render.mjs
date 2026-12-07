@@ -202,6 +202,33 @@ try {
   }
 
   {
+    const places = [
+      { label: "Uncategorized", current: false },
+      { label: "Art", current: false },
+      { label: "Technology", current: true },
+    ];
+    const asked = draw(feedMenu("Ars Technica", false, false, "auto", false, "none", places));
+    check("a feed row draws Move to…", asked.includes(">Move to…<"));
+    check("...with its current category as the tooltip", /title="Now in Technology"/.test(asked));
+
+    const list = draw(feedMenu("Ars Technica", false, false, "auto", false, "move", places));
+    check("the move draws its own group", list.includes(">Move to<") && /role="group" aria-label="Move to"/.test(list));
+    check("...one radio per place", count(list, 'role="menuitemradio"') === 3, String(count(list, 'role="menuitemradio"')));
+    check("...Uncategorized first", list.indexOf(">Uncategorized<") < list.indexOf(">Art<"));
+    check("...the current one ticked", list.indexOf("✓") < list.indexOf(">Technology<") && list.indexOf("✓") > list.indexOf(">Art<"));
+    check("...and the current one disabled", /<button[^>]*aria-checked="true"[^>]*disabled/.test(list));
+    check("...with New category… and Back as plain items", list.includes(">New category…<") && list.indexOf(">Back<") > list.indexOf(">New category…<"));
+    check("...leaving refresh, New category… and Back as the plain items", count(list, 'role="menuitem"') === 3, String(count(list, 'role="menuitem"')));
+
+    const naming = draw(feedMenu("Ars Technica", false, false, "auto", false, "name", places));
+    check("the naming step draws a field", /<form[^>]*class="naming[^"]*"/.test(naming) && naming.includes('id="new-category-name"'));
+    check("...with Create and Back", naming.includes(">Create<") && naming.includes(">Back<"));
+    check("...and the list is not drawn beside it", !naming.includes('role="group" aria-label="Move to"'));
+    check("...and it says a category lives only while a feed is in it", /only while a feed is in it/.test(naming));
+    check("...and the field is the only thing to tab to", !naming.includes(">Pin<"));
+  }
+
+  {
     const body = draw(feedMenu("<i>Ars</i>", false));
     check("a feed title cannot open a tag", body.includes("&lt;i>Ars&lt;/i>"));
     check("...and is escaped in the aria-label", body.includes('aria-label="Actions for &lt;i>Ars&lt;/i>"'));

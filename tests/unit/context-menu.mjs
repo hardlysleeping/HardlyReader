@@ -13,12 +13,14 @@ import { dirname, join } from "node:path";
 
 import { parseState } from "../../src/api/hardlyread.ts";
 import {
+  CATEGORY_NAME_MAX,
   LONG_PRESS_MS,
   LONG_PRESS_TOLERANCE_PX,
   LongPressTracker,
   anchorForRect,
   armsLongPress,
   categoryMenu,
+  checkCategoryName,
   feedMenu,
   isMenuKey,
   placeMenu,
@@ -525,6 +527,58 @@ function state(overrides = {}) {
   check("...and promises Restore puts it back", /Restore puts it back/.test(feed.note ?? ""));
   check("...and says what happens after", /unsubscribed/.test(feed.note ?? ""));
   check("the second step holds both answers", feed.confirm.map((item) => item.action.type).join(",") === "remove-feed,cancel-remove");
+}
+
+/* ---------------------------------------------------------------------------
+ * Moving a feed: the list, the new name, and what a name may be
+ * ------------------------------------------------------------------------- */
+const PLACES = [
+  { label: "Uncategorized", current: false },
+  { label: "Art", current: false },
+  { label: "Technology", current: true },
+];
+
+{
+  const ordinary = feedMenu("Ars Technica", false, false, "auto", false, "none", PLACES);
+  check("a feed row offers Move to…", ordinary.move?.action.type === "open-move", String(ordinary.move?.action.type));
+  check("...saying where the feed is now", ordinary.move?.hint === "Now in Technology", String(ordinary.move?.hint));
+  check("...and drawing no list until it is chosen", ordinary.destinations.length === 0 && !ordinary.naming);
+  check("the ordinary menu still offers full text and removal", ordinary.fullText.length === 3 && ordinary.remove !== null);
+
+  const list = feedMenu("Ars Technica", false, false, "auto", false, "move", PLACES);
+  const labels = list.destinations.map((item) => item.label);
+  check("the move asks one question instead of the whole menu", list.move === null && list.pin === null && list.fullText.length === 0 && list.remove === null);
+  check("Uncategorized is a place a feed can go", labels[0] === "Uncategorized", labels.join(","));
+  check("...then the categories that exist, in the sidebar's order", labels.slice(1, 3).join(",") === "Art,Technology", labels.join(","));
+  check("...and the two ways out of the list", labels.at(-2) === "New category…" && labels.at(-1) === "Back", labels.join(","));
+  check("Uncategorized is sent as the absence of a label", list.destinations[0].action.to === null, String(list.destinations[0].action.to));
+  check("a category is sent as its name", list.destinations[1].action.to === "Art", String(list.destinations[1].action.to));
+  check("the feed's current category is ticked", list.destinations[2].checked === true && list.destinations[1].checked === false);
+  check("...and disabled, because the move would write nothing", list.destinations[2].disabled === true);
+  check("...and says why", /already here/.test(list.destinations[2].hint ?? ""), String(list.destinations[2].hint));
+  check("New category… asks for a name", list.destinations.at(-2).action.type === "open-new-category");
+  check("Back returns to the feed menu", list.destinations.at(-1).action.type === "cancel-move");
+  check("the current category is named for the tree", list.currentCategory === "Technology", String(list.currentCategory));
+
+  const naming = feedMenu("Ars Technica", false, false, "auto", false, "name", PLACES);
+  check("the naming step says it is naming", naming.naming === true);
+  check("...keeps the list for its own duplicate check", naming.destinations.length === PLACES.length + 2);
+  check("...and says a category lives only while a feed is in it", /only while a feed is in it/.test(naming.note ?? ""), String(naming.note));
+  check("naming draws no ordinary items over the field", naming.move === null && naming.remove === null && naming.fullText.length === 0);
+}
+
+{
+  const { name, problem } = checkCategoryName("  Design   systems  ");
+  check("a name is trimmed and its runs of space collapsed", name === "Design systems", name);
+  check("a clean name has no problem", problem === null, String(problem));
+  check("an empty name is refused", checkCategoryName("   ").problem !== null);
+  check("a slash is refused, because a label is a URL segment", checkCategoryName("Design/Systems").problem !== null);
+  check("Uncategorized is refused whatever its case", checkCategoryName("UNCATEGORIZED").problem !== null);
+  check(`a name longer than ${CATEGORY_NAME_MAX} characters is refused`, checkCategoryName("x".repeat(CATEGORY_NAME_MAX + 1)).problem !== null);
+  check("...and one exactly that long is fine", checkCategoryName("x".repeat(CATEGORY_NAME_MAX)).problem === null);
+  check("a name that exists is refused", checkCategoryName("technology", ["Technology"]).problem !== null);
+  check("...and the refusal says which name", /Technology/.test(checkCategoryName("technology", ["Technology"]).problem ?? ""));
+  check("an accent is a different name", checkCategoryName("Diseño", ["Diseno"]).problem === null);
 }
 
 console.log(`\n${checks} checks, ${failures} failure(s)`);

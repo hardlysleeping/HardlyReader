@@ -15,9 +15,9 @@ themselves live in `src/lib/removal.ts`, the store in
 - A way to make a new category.
 - "Move to…" from the same menu, including a new category.
 
-The first three are built. The last two are not: a feed is still moved by
-dragging it, and a category is still created by the drag that files the first
-feed into it. See **Not built** below.
+The first three are built. So are the last two: **Move to…** is in the feed
+menu, and a new category is named inside that move. A drag files a feed just as
+well, and remains the faster way when the target is already on screen.
 
 ## The model
 
@@ -164,14 +164,26 @@ So:
   a 390 px screen, and Settings is already where destructive things are
   explained.
 
-## Not built
+## Moving a feed
 
-- **Move to…** — today a feed is moved by dragging it, which is the same
-  `moveFeed` call with a target instead of a drop. A menu item listing the
-  categories, Uncategorized and New category… is a second way into the same
-  write, and it is not there yet.
-- **New category…** as its own control — see above: on a server account an empty
-  category cannot exist, so it belongs inside a move, not beside it.
+**Move to…** in a feed's menu is the same write a drag makes, without a
+destination under the pointer.
+
+- The list is Uncategorized first, then the categories the sidebar is showing,
+  in the sidebar's own order. The feed's current category is ticked and disabled:
+  moving a feed where it already is would be a write with nothing to show for it.
+- Choosing a category sends one `ac=edit`: the new label is added and the old one
+  removed. Uncategorized is the absence of a label, never a label called that, so
+  it is expressed as a removal only.
+- The move is drawn at once and rolled back if the library refuses it.
+  Membership belongs to the library — the account's label, or the device
+  library's own folder row — unlike the order inside a category, which is this
+  device's and is sent afterwards.
+- **New category…** is the last item. The name is checked before anything is
+  sent: trimmed and space-collapsed, no slash, not "Uncategorized", not a name
+  that already exists. A FreshRSS label exists only while a feed carries it, so
+  naming the category and filing this feed in it are one request; a device
+  library writes the folder row in the same transaction.
 
 ## Not doing
 
@@ -193,9 +205,16 @@ So:
   as done, and that Settings draws and mounts the section.
 - `tests/unit/context-menu.mjs` — the category walk (`none → choose →
   unfile/feeds`), the choice naming its feed count, Back returning to the choice,
-  and the feed confirmation naming the window.
+  the feed confirmation naming the window; and the move: the places in sidebar
+  order, the current one ticked and disabled, Uncategorized sent as `null`, the
+  name step, and every refusal a name may meet.
+- `tests/unit/menu-render.mjs` — the move group and the naming form as drawn,
+  including the tick and the disabled current category.
 - `tests/unit/favorites.mjs` — the reader end to end with a recorded `fetch`:
   removing a feed writes the record, sends no request, and leaves the
-  subscription in place; the open stream falls back to the reading list.
+  subscription in place; the open stream falls back to the reading list; a move
+  writes one `ac=edit` with the new label added and the old removed; a new
+  category is created by that same write; a refused name sends nothing and keeps
+  the form open.
 - `tests/unit/settings-panel.mjs` — the section is a disclosure with content in
   it, and nothing is drawn twice.
