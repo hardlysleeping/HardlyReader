@@ -102,7 +102,8 @@ try {
     // Three: hide/show, pin, and Icon… — the chooser, which writes nothing
     // until one is picked.
     // Four: refresh, hide/show, pin and the icon chooser.
-    check("four items: refresh, hide/show, pin and the icon chooser", count(body, 'role="menuitem"') === 4, String(count(body, 'role="menuitem"')));
+    check("five items: refresh, hide/show, pin, the icon chooser and the removal", count(body, 'role="menuitem"') === 5, String(count(body, 'role="menuitem"')));
+    check("...the removal last, and clearly a removal", body.indexOf('>Delete category…<') > body.indexOf('>Icon…<'));
     check("refresh is the first thing offered", body.indexOf('>Refresh<') < body.indexOf('>Show<'));
     check("...and it says what the server will and will not do", /title="Reads this category/.test(body));
     check("...the chooser says Icon…", body.includes(">Icon…<"));
@@ -126,7 +127,7 @@ try {
 
   {
     const body = draw(categoryMenu(parseState({ available: false }), "Technology", false));
-    check("without Hidden Categories both rows are drawn", count(body, 'role="menuitem"') === 4 && body.includes(">Pin<"));
+    check("without Hidden Categories both rows are drawn", count(body, 'role="menuitem"') === 5 && body.includes(">Pin<"));
     check("...Hide is the disabled one", count(body, "disabled") === 1, String(count(body, "disabled")));
     check("...and the note explains it", /not answering/.test(body), "no note");
   }
@@ -135,7 +136,7 @@ try {
     const busy = draw(categoryMenu(state(), "Technology", false), { busy: true });
     // Every item, the chooser included: a menu is disabled while a write is in
     // flight, and opening a chooser over one would be a second thing to answer.
-    check("a write in flight disables the items", count(busy, "disabled") === 4, String(count(busy, "disabled")));
+    check("a write in flight disables the items", count(busy, "disabled") === 5, String(count(busy, "disabled")));
   }
 
   {
@@ -194,7 +195,7 @@ try {
     check("the confirmation replaces the ask", !confirming.includes("Remove feed…"));
     check("...offering both answers", confirming.includes(">Remove feed<") && confirming.includes(">Cancel<"));
     check("...marking the destructive one", /class="item[^"]*danger[^"]*"[^>]*>Remove feed</.test(confirming));
-    check("...saying what it costs", confirming.includes("removes the feed"));
+    check("...saying what it costs", confirming.includes("thirty days") && confirming.includes("unsubscribed"));
     check("...and asking nothing else while it is up", count(confirming, 'role="menuitemradio"') === 0);
     // Reading the feed again is safe whatever the menu is asking, so it stays.
     check("...but refresh stays, because reading a feed changes nothing", confirming.includes(">Refresh<"));

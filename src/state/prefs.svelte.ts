@@ -57,6 +57,7 @@ import { search } from "./search.svelte";
 import { theme } from "./theme.svelte";
 import { topics } from "./topics.svelte";
 import { icons } from "./icons.svelte";
+import { removal } from "./removal.svelte";
 
 /**
  * This device's record for one account: the stamps it has seen, and the values
@@ -83,6 +84,11 @@ const STORES: Record<PrefsNamespace, PrefsStore> = {
   search: { snapshot: () => search.snapshot(), adopt: (value) => search.adopt(value) },
   topics: { snapshot: () => topics.snapshot(), adopt: (value) => topics.adopt(value) },
   icons: { snapshot: () => icons.snapshot(), adopt: (value) => icons.adopt(value) },
+  // Removals follow the account, not the device: a feed removed on the phone is
+  // gone from the desk's sidebar too. On a library that lives on this device
+  // there is no account document to write, so the record stays where it was made
+  // — which is exactly the same promise with nothing to keep in step.
+  removed: { snapshot: () => removal.snapshot(), adopt: (value) => removal.adopt(value) },
 };
 
 export class PrefsSync {

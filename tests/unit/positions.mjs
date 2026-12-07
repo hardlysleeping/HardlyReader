@@ -180,6 +180,17 @@ function buildFloodsModule() {
   return pathToFileURL(out).href;
 }
 
+/** The removed-row store the reader reads and writes. */
+function buildRemovalModule() {
+  const code = compileRunes("src/state/removal.svelte.ts", "removal.svelte.ts")
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"../lib/account-key"', JSON.stringify(absolute("src/lib/account-key.ts")));
+  mkdirSync(GEN_DIR, { recursive: true });
+  const out = join(GEN_DIR, "positions-removal.mjs");
+  writeFileSync(out, code);
+  return pathToFileURL(out).href;
+}
+
 function buildReaderModule() {
   const code = compileRunes("src/state/reader.svelte.ts", "reader.svelte.ts")
     .replaceAll('"../api/freshrss"', JSON.stringify(absolute("src/api/freshrss.ts")))
@@ -198,6 +209,8 @@ function buildReaderModule() {
     .replaceAll('"./reading.svelte"', JSON.stringify(buildReadingModule()))
     .replaceAll('"./theme.svelte"', JSON.stringify(buildThemeModule()))
     .replaceAll('"./floods.svelte"', JSON.stringify(buildFloodsModule()))
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"./removal.svelte"', JSON.stringify(buildRemovalModule()))
     .replaceAll('"../lib/stream-cycle"', JSON.stringify(absolute("src/lib/stream-cycle.ts")))
     .replaceAll('"../lib/dwell"', JSON.stringify(absolute("src/lib/dwell.ts")))
     .replaceAll('"../lib/contextmenu"', JSON.stringify(absolute("src/lib/contextmenu.ts")))

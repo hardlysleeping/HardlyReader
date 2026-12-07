@@ -253,6 +253,10 @@ const themeModule = buildRunes("src/state/theme.svelte.ts", "theme.svelte.ts", [
 const floodsModule = buildRunes("src/state/floods.svelte.ts", "floods.svelte.ts", [
   ['"../lib/floods"', absolute("src/lib/floods.ts")],
 ]);
+const removalModule = buildRunes("src/state/removal.svelte.ts", "removal.svelte.ts", [
+  ['"../lib/removal"', absolute("src/lib/removal.ts")],
+  ['"../lib/account-key"', absolute("src/lib/account-key.ts")],
+]);
 
 const readerModule = buildRunes("src/state/reader.svelte.ts", "reader.svelte.ts", [
   ['"../api/freshrss"', absolute("src/api/freshrss.ts")],
@@ -271,6 +275,8 @@ const readerModule = buildRunes("src/state/reader.svelte.ts", "reader.svelte.ts"
   ['"./reading.svelte"', readingModule],
   ['"./theme.svelte"', themeModule],
   ['"./floods.svelte"', floodsModule],
+  ['"../lib/removal"', absolute("src/lib/removal.ts")],
+  ['"./removal.svelte"', removalModule],
   ['"../lib/stream-cycle"', absolute("src/lib/stream-cycle.ts")],
   ['"../lib/offline-copy"', absolute("src/lib/offline-copy.ts")],
   ['"../lib/marks"', absolute("src/lib/marks.ts")],

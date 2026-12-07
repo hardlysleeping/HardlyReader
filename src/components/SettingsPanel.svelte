@@ -26,6 +26,7 @@
   import DeviceSyncPanel from "./DeviceSyncPanel.svelte";
   import ExtensionsPanel from "./ExtensionsPanel.svelte";
   import IconsPanel from "./IconsPanel.svelte";
+  import RemovedPanel from "./RemovedPanel.svelte";
   import IndentControl from "./IndentControl.svelte";
   import MessagesPanel from "./MessagesPanel.svelte";
   import PostListPanel from "./PostListPanel.svelte";
@@ -62,7 +63,7 @@
     onsignout?: () => void;
   } = $props();
 
-  type SectionId = "accounts" | "extensions" | "account" | "messages" | "feeds" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "copy" | "about";
+  type SectionId = "accounts" | "extensions" | "account" | "messages" | "feeds" | "removed" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "copy" | "about";
 
   /**
    * The sections, in the order someone looks for them: who I am, what is in the
@@ -96,6 +97,7 @@
     { id: "account", label: "Account", note: "HardlyReader account, devices" },
     { id: "messages", label: "Messages", note: "Notes from HardlyReader" },
     { id: "feeds", label: "Feeds", note: "Indent, import and export", phone: true },
+    { id: "removed", label: "Recently removed", note: "Thirty days to put it back" },
     { id: "appearance", label: "Appearance", note: "Colours, page, background" },
     { id: "icons", label: "Category icons", note: "A picture per category" },
     { id: "reading", label: "Reading", note: "Text, pictures, read state" },
@@ -144,6 +146,7 @@
     account: false,
     messages: false,
     feeds: false,
+    removed: false,
     appearance: false,
     icons: false,
     reading: false,
@@ -411,6 +414,10 @@
               {#if feedsNote}
                 <p class="hint" role="status">{feedsNote}</p>
               {/if}
+            {:else if section.id === "removed"}
+              <!-- The one place a removal can be undone or finished. A row's
+                   record is the undo, so there is nothing else to restore from. -->
+              <RemovedPanel />
             {:else if section.id === "icons"}
               <!-- The one place a wrong guess can be corrected. It lists every
                    category the sidebar draws, so a category with no glyph is

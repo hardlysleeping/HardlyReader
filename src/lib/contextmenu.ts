@@ -195,9 +195,25 @@ export type MenuAction =
   | { type: "remove-feed" }
   | { type: "confirm-remove" }
   | { type: "cancel-remove" }
+  // A category removal asks what happens to its feeds before it asks to confirm:
+  // one word for two very different outcomes would be a trap.
+  | { type: "remove-category" }
+  | { type: "category-unfile" }
+  | { type: "category-remove-feeds" }
+  | { type: "confirm-category-unfile" }
+  | { type: "confirm-category-remove-feeds" }
   // Not a write: the chooser it opens is UI, and the choice lands through the
   // icons store when one is made.
   | { type: "icon" };
+
+/**
+ * How far a menu has walked into a removal.
+ *
+ * A feed's `confirm` is the second step of one question. A category's walks:
+ * `choose` asks what happens to the feeds, then `unfile`/`feeds` is the second
+ * step that confirms the answer. `none` is the ordinary menu.
+ */
+export type MenuStage = "none" | "confirm" | "choose" | "unfile" | "feeds";
 
 export interface MenuItemModel {
   action: MenuAction;
@@ -281,17 +297,26 @@ export function categoryMenu(
    * this is a hint, not a note: the menu says where the mark is going.
    */
   pinsOnDevice = false,
+  /**
+   * How far into a removal this menu is. `none` is the ordinary menu; the rest
+   * is the removal's own two questions (what happens to the feeds, then confirm).
+   */
+  stage: "none" | "choose" | "unfile" | "feeds" = "none",
+  /** How many feeds the category holds, so the choices can name a number. */
+  feedCount = 0,
 ): MenuModel {
   const words = pinWords();
   const id = categoryIdForLabel(state, label);
   const hidden = isHiddenCategory(state, label);
   const usable = authority === "local" || (state.available && id !== null);
+  const removing = stage !== "none";
+  const feeds = feedCount === 1 ? "its feed" : `its ${feedCount} feeds`;
 
   const notes: string[] = [];
   // With this device deciding there is nothing to note: hiding works, it simply
   // stays here, and a note would read as an apology for a control that does
   // exactly what it promises.
-  if (authority !== "local") {
+  if (!removing && authority !== "local") {
     if (!state.available) {
       notes.push("The Hidden Categories extension is not answering, so nothing can be hidden right now.");
     } else if (id === null) {
@@ -299,6 +324,13 @@ export function categoryMenu(
     } else if (state.locked) {
       notes.push("Hidden Categories is locked; the server will refuse changes.");
     }
+  }
+  if (stage === "choose") {
+    notes.push(`The category waits in Recently removed. Choose what happens to ${feeds}.`);
+  } else if (stage === "unfile") {
+    notes.push(`Delete “${label}”? Its feeds stay subscribed and move to Uncategorized, and it waits in Recently removed for thirty days.`);
+  } else if (stage === "feeds") {
+    notes.push(`Delete “${label}” and unsubscribe ${feeds}? Everything waits in Recently removed for thirty days.`);
   }
 
   return {
@@ -315,36 +347,87 @@ export function categoryMenu(
     // One entry, whichever storage it lands in. There is one mark on a
     // category, and it is a pin. Where it is kept is the half the reader cannot
     // see, so the hint says it — in the same words the band's pin uses.
-    pin: {
-      action: { type: "pin", pinned: !pinned },
-      label: pinned ? words.remove : words.add,
-      glyph: "📌",
-      checked: false,
-      disabled: false,
-      ...(pinsOnDevice ? { hint: "Kept on this device" } : {}),
-    },
+    pin: removing
+      ? null
+      : {
+          action: { type: "pin", pinned: !pinned },
+          label: pinned ? words.remove : words.add,
+          glyph: "📌",
+          checked: false,
+          disabled: false,
+          ...(pinsOnDevice ? { hint: "Kept on this device" } : {}),
+        },
     // Always offered: hiding is the one thing a category row is for, and an item
     // that disappears when the extension is slow or absent reads as "this app
     // cannot hide things" rather than "the server is not answering". It is
     // disabled, with the reason in the note, only when there is nowhere to write.
-    toggle: {
-      action: { type: "hidden", hidden: !hidden },
-      label: hidden ? "Show" : "Hide",
-      checked: false,
-      disabled: !usable,
-    },
+    toggle: removing
+      ? null
+      : {
+          action: { type: "hidden", hidden: !hidden },
+          label: hidden ? "Show" : "Hide",
+          checked: false,
+          disabled: !usable,
+        },
     // Always offered and never disabled: the picture is this device's (and the
     // account's) taste, so neither the extension being absent nor a category
     // with no server id has anything to say about it.
-    icon: {
-      action: { type: "icon" },
-      label: "Icon…",
-      checked: false,
-      disabled: false,
-      hint: "A picture for this category, on this device and in your sync",
-    },
-    remove: null,
-    confirm: [],
+    icon: removing
+      ? null
+      : {
+          action: { type: "icon" },
+          label: "Icon…",
+          checked: false,
+          disabled: false,
+          hint: "A picture for this category, on this device and in your sync",
+        },
+    remove: stage === "none"
+      ? {
+          action: { type: "remove-category" },
+          label: "Delete category…",
+          checked: false,
+          disabled: false,
+        }
+      : null,
+    confirm: stage === "choose"
+      ? [
+          {
+            action: { type: "category-unfile" },
+            label: "Keep its feeds",
+            checked: false,
+            disabled: false,
+            hint: "The feeds stay subscribed and move to Uncategorized.",
+          },
+          {
+            action: { type: "category-remove-feeds" },
+            label: "Remove its feeds too",
+            checked: false,
+            disabled: false,
+            hint: "This unsubscribes every feed in the category.",
+          },
+          { action: { type: "cancel-remove" }, label: "Cancel", checked: false, disabled: false },
+        ]
+      : stage === "unfile"
+        ? [
+            {
+              action: { type: "confirm-category-unfile" },
+              label: "Delete category",
+              checked: false,
+              disabled: false,
+            },
+            { action: { type: "cancel-remove" }, label: "Back", checked: false, disabled: false },
+          ]
+        : stage === "feeds"
+          ? [
+              {
+                action: { type: "confirm-category-remove-feeds" },
+                label: "Delete category and feeds",
+                checked: false,
+                disabled: false,
+              },
+              { action: { type: "cancel-remove" }, label: "Back", checked: false, disabled: false },
+            ]
+          : [],
     fullText: [],
   };
 }
@@ -382,7 +465,9 @@ export function feedMenu(
   return {
     kind: "feed",
     label: title,
-    note: confirming ? "This removes the feed and its unread items from the server." : null,
+    note: confirming
+      ? "Moves this feed to Recently removed, where it waits thirty days. Restore puts it back exactly as it was; after that it is unsubscribed."
+      : null,
     refresh: {
       action: { type: "refresh" },
       label: "Refresh",
