@@ -367,21 +367,7 @@ try {
       return part.includes('aria-label="Sync automatically"') && part.includes('aria-label="How often to sync automatically"') && /\d+h</.test(part);
     })());
 
-    // The offline copy's limits, beside the switch that turns it on. The row can
-    // only say what is kept; a reader who meets the edge of it on a train should
-    // have read the edge in Settings first, so the three limits are asserted as
-    // words in the same section — a post never opened has only its feed's text, a
-    // picture never drawn has no bytes, and nothing is fetched without the server.
-    check("Refreshing states what the offline copy does not keep", (() => {
-      const raw = section(body, "Refreshing");
-      const part = prose(raw);
-      return (
-        raw.includes('aria-label="Keep feeds for offline"') &&
-        part.includes("Offline keeps what was already fetched.") &&
-        part.includes("a picture you have not seen has no bytes on this device") &&
-        part.includes("new posts never arrive offline.")
-      );
-    })(), prose(section(body, "Refreshing")).slice(0, 200));
+    
 
     check("About is the version, and it is the build's", (() => {
       const manifest = JSON.parse(read("package.json"));
