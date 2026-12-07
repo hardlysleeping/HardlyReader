@@ -1730,7 +1730,7 @@ dependencies = [
 
 [[package]]
 name = "hardlyreader"
-version = "0.6.46"
+version = "0.6.47"
 dependencies = [
  "jni",
  "ndk-context",

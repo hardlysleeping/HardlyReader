@@ -4,6 +4,26 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.47] — 2026-12-07
+
+### Added
+
+- **A feed or a category can be removed, and put back for thirty days.** A long
+  press on a phone or a right click on the desk offers *Remove feed…*, which
+  hides the row at once and sends nothing: the subscription stays on the server,
+  with its posts and its read state, so *Restore* in Settings puts it back exactly
+  as it was. *Delete for good*, or the window running out, is what actually
+  unsubscribes. Deleting a category asks what should happen to its feeds — take
+  them with it, or file them under Uncategorized — before it does anything.
+- **A feed can be filed from its menu.** *Move to…* lists Uncategorized and the
+  categories the sidebar is showing, with the current one ticked and disabled, and
+  sends the same edit a drag does: the new label added, the old one removed.
+  *New category…* sits in that list and names the category as it files the feed,
+  because a label exists on the server only while a feed carries it.
+- **0.6.46 carried the store for removals but not the rest of it.** This release
+  finishes that feature: the Settings section, the reader wiring, the menu, and
+  the tests behind all three.
+
 ## [0.6.46] — 2026-12-06
 
 ### Added
