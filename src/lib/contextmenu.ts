@@ -202,6 +202,14 @@ export type MenuAction =
   | { type: "category-remove-feeds" }
   | { type: "confirm-category-unfile" }
   | { type: "confirm-category-remove-feeds" }
+  // The move is one question with two ways in: pick a category that exists, or
+  // name a new one. `to` is null for Uncategorized, which is the absence of a
+  // label everywhere else in this app.
+  | { type: "open-move" }
+  | { type: "move-to"; to: string | null }
+  | { type: "open-new-category" }
+  | { type: "new-category"; name: string }
+  | { type: "cancel-move" }
   // Not a write: the chooser it opens is UI, and the choice lands through the
   // icons store when one is made.
   | { type: "icon" };
@@ -211,9 +219,17 @@ export type MenuAction =
  *
  * A feed's `confirm` is the second step of one question. A category's walks:
  * `choose` asks what happens to the feeds, then `unfile`/`feeds` is the second
- * step that confirms the answer. `none` is the ordinary menu.
+ * step that confirms the answer. A feed's move has its own pair: `move` is the
+ * list of places, `name` is the new category being typed.
  */
-export type MenuStage = "none" | "confirm" | "choose" | "unfile" | "feeds";
+export type MenuStage =
+  | "none"
+  | "confirm"
+  | "choose"
+  | "unfile"
+  | "feeds"
+  | "move"
+  | "name";
 
 export interface MenuItemModel {
   action: MenuAction;
@@ -271,6 +287,22 @@ export interface MenuModel {
    * come from whichever feeds are in it.
    */
   fullText: MenuItemModel[];
+  /**
+   * Move to…, for a feed row. Replaced by `destinations` once it is chosen: the
+   * places are one question and naming a new one is the other way to answer it.
+   */
+  move: MenuItemModel | null;
+  /**
+   * Where this feed can go, in the order they are drawn: Uncategorized first,
+   * then the categories that exist, then the two ways out of the list. The
+   * feed's current category is ticked and disabled — moving a feed where it
+   * already is would be a write with nothing to show for it.
+   */
+  destinations: MenuItemModel[];
+  /** The category the feed is filed under now, for the list's own labels. */
+  currentCategory: string | null;
+  /** True while the new-category name is being typed. */
+  naming: boolean;
 }
 
 
@@ -429,6 +461,10 @@ export function categoryMenu(
             ]
           : [],
     fullText: [],
+    move: null,
+    destinations: [],
+    currentCategory: null,
+    naming: false,
   };
 }
 
@@ -453,8 +489,21 @@ export function feedMenu(
   pinned = false,
   mode: FullTextMode = FULL_TEXT_DEFAULT,
   truncated = false,
+  /**
+   * The move's own steps: `move` is the list of places, `name` is the new
+   * category being typed. Anything else is the ordinary feed menu.
+   */
+  stage: "none" | "confirm" | "move" | "name" = "none",
+  /**
+   * Every category that exists, in the order the sidebar draws them, each with
+   * whether this feed is already in it. Uncategorized is included because it is
+   * a place a feed can be moved to — the absence of a label, not a label.
+   */
+  categories: readonly { label: string; current: boolean }[] = [],
 ): MenuModel {
   const words = pinWords();
+  const moving = stage === "move" || stage === "name";
+  const currentCategory = categories.find((entry) => entry.current)?.label ?? null;
   const hints: Record<FullTextMode, string> = {
     auto: truncated
       ? "This feed cuts its posts short; the page is fetched for each"
@@ -467,7 +516,9 @@ export function feedMenu(
     label: title,
     note: confirming
       ? "Moves this feed to Recently removed, where it waits thirty days. Restore puts it back exactly as it was; after that it is unsubscribed."
-      : null,
+      : stage === "name"
+        ? "A category exists on the server only while a feed is in it, so this feed is filed there as soon as you name it."
+        : null,
     refresh: {
       action: { type: "refresh" },
       label: "Refresh",
@@ -476,12 +527,12 @@ export function feedMenu(
       hint: "Reads this feed from the server again. New posts arrive once the server has crawled it.",
     },
     toggle: null,
-    pin: confirming
+    pin: confirming || moving
       ? null
       : { action: { type: "pin", pinned: !pinned }, label: pinned ? words.remove : words.add, glyph: "📌", checked: false, disabled: false },
     // A feed's mark is its own favicon; there is nothing here to choose.
     icon: null,
-    fullText: confirming
+    fullText: confirming || moving
       ? []
       : FULL_TEXT_MODES.map((asked) => ({
           action: { type: "full-text" as const, mode: asked },
@@ -490,7 +541,37 @@ export function feedMenu(
           disabled: false,
           hint: hints[asked],
         })),
-    remove: confirming
+    move: confirming || moving || categories.length === 0
+      ? null
+      : {
+          action: { type: "open-move" },
+          label: "Move to…",
+          checked: false,
+          disabled: false,
+          hint: currentCategory === null ? "This feed is in no category" : `Now in ${currentCategory}`,
+        },
+    destinations: moving
+      ? [
+          ...categories.map((entry) => ({
+            action: { type: "move-to" as const, to: entry.label === "Uncategorized" ? null : entry.label },
+            label: entry.label,
+            checked: entry.current,
+            disabled: entry.current,
+            ...(entry.current ? { hint: "The feed is already here" } : {}),
+          })),
+          {
+            action: { type: "open-new-category" as const },
+            label: "New category…",
+            checked: false,
+            disabled: false,
+            hint: "File this feed in a category that does not exist yet",
+          },
+          { action: { type: "cancel-move" as const }, label: "Back", checked: false, disabled: false },
+        ]
+      : [],
+    currentCategory,
+    naming: stage === "name",
+    remove: confirming || moving
       ? null
       : {
           action: { type: "confirm-remove" },
@@ -516,3 +597,37 @@ export function feedMenu(
       : [],
   };
 }
+
+/**
+ * What a typed category name needs before it can be sent, and the name itself
+ * once trimmed.
+ *
+ * The server files a label by URL segment (`user/-/label/<name>`), so a slash is
+ * refused here rather than becoming a feed nobody can find. "Uncategorized" is
+ * refused because it is the name this app gives to having no category at all,
+ * and a real label with that name would read as two of the same place.
+ */
+export function checkCategoryName(
+  raw: string,
+  taken: readonly string[] = [],
+): { name: string; problem: string | null } {
+  const name = raw.trim().replace(/\s+/gu, " ");
+  if (name === "") return { name, problem: "Give the category a name." };
+  if (name.length > CATEGORY_NAME_MAX) {
+    return { name, problem: `Keep the name to ${CATEGORY_NAME_MAX} characters.` };
+  }
+  if (name.includes("/")) return { name, problem: "A category name cannot contain a slash." };
+  if (name.toLocaleLowerCase() === "uncategorized") {
+    return { name, problem: "“Uncategorized” is what a feed with no category is called." };
+  }
+  const clash = taken.find(
+    (existing) => existing.localeCompare(name, undefined, { sensitivity: "accent" }) === 0,
+  );
+  if (clash !== undefined) {
+    return { name, problem: `There is already a category called “${clash}”.` };
+  }
+  return { name, problem: null };
+}
+
+/** How long a category name may be, in the name's own characters. */
+export const CATEGORY_NAME_MAX = 64;

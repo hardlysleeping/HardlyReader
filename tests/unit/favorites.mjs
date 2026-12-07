@@ -757,6 +757,96 @@ try {
   }
 
   {
+    // Move to… is the drag's write without a destination under the pointer: one
+    // `ac=edit` that adds the new label and removes the old one.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+
+    reader.openFeedMenu({ id: "feed/1", title: "Ars Technica" }, { x: 10, y: 20 });
+    check("a feed menu offers Move to…", reader.menuModel?.move?.label === "Move to…", String(reader.menuModel?.move?.label));
+    check("...naming the category it is in now", reader.menuModel?.move?.hint === "Now in Technology", String(reader.menuModel?.move?.hint));
+
+    await reader.applyMenuAction(reader.menuModel.move.action);
+    check("choosing it opens the places instead of writing", reader.menu?.stage === "move" && calls.length === 0, `${calls.length} request(s)`);
+    check("...ticking where the feed is now", reader.menuModel?.destinations.find((item) => item.checked)?.label === "Technology");
+    check("...and offering a new category", reader.menuModel?.destinations.some((item) => item.action.type === "open-new-category"));
+
+    const art = reader.menuModel.destinations.find((item) => item.label === "Art");
+    await reader.applyMenuAction(art.action);
+
+    const edits = calls.filter((call) => call.url === EDIT_URL);
+    const params = new URLSearchParams(edits[0]?.body ?? "");
+    check("moving writes one edit", edits.length === 1, `${edits.length}`);
+    check("...about that feed", params.get("ac") === "edit" && params.get("s") === "feed/1", `${params.get("ac")}/${params.get("s")}`);
+    check("...adding the new category", params.get("a") === "user/-/label/Art", String(params.get("a")));
+    check("...and removing the old one", params.get("r") === "user/-/label/Technology", String(params.get("r")));
+    check("the menu closes when the move is sent", reader.menu === null);
+    check(
+      "...and the feed is drawn in its new category",
+      reader.subscriptions.find((row) => row.id === "feed/1")?.categories?.[0]?.label === "Art",
+      JSON.stringify(reader.subscriptions.find((row) => row.id === "feed/1")?.categories),
+    );
+    check("the reader is told where it went", /Moved Ars Technica to Art/.test(reader.notice ?? ""), String(reader.notice));
+    check("nothing failed", reader.error === null, String(reader.error));
+  }
+
+  {
+    // A category is created by filing the feed in it: FreshRSS has no empty
+    // label, so the name and the move are the same request.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+
+    reader.openFeedMenu({ id: "feed/1", title: "Ars Technica" }, { x: 10, y: 20 });
+    await reader.applyMenuAction({ type: "open-move" });
+    await reader.applyMenuAction({ type: "open-new-category" });
+    check("New category… asks for a name", reader.menu?.stage === "name" && calls.length === 0, `${calls.length} request(s)`);
+    check("...and draws the field", reader.menuModel?.naming === true);
+
+    await reader.applyMenuAction({ type: "new-category", name: "  Design   systems " });
+    const params = new URLSearchParams(calls.find((call) => call.url === EDIT_URL)?.body ?? "");
+    check("naming one trims the name and files the feed there", params.get("a") === "user/-/label/Design systems", String(params.get("a")));
+    check("...taking the feed out of the old category", params.get("r") === "user/-/label/Technology", String(params.get("r")));
+    check("...which is what makes the category exist", reader.allCategories.some((group) => group.label === "Design systems"));
+    check("...and it is empty no longer", reader.allCategories.find((group) => group.label === "Design systems")?.feeds.length === 1);
+    check("nothing failed", reader.error === null, String(reader.error));
+  }
+
+  {
+    // A name the app cannot send never becomes a request, and the form stays up
+    // with the reason instead of closing on a refusal.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+
+    reader.openFeedMenu({ id: "feed/1", title: "Ars Technica" }, { x: 10, y: 20 });
+    await reader.applyMenuAction({ type: "open-move" });
+    await reader.applyMenuAction({ type: "open-new-category" });
+    await reader.applyMenuAction({ type: "new-category", name: "Design/Systems" });
+    check("a slash never reaches the wire", calls.length === 0, `${calls.length} request(s)`);
+    check("...the form stays open", reader.menu?.stage === "name");
+    check("...and the reason is reported", /slash/.test(reader.error ?? ""), String(reader.error));
+
+    await reader.applyMenuAction({ type: "new-category", name: "art" });
+    check("a category that already exists is refused too", calls.length === 0);
+    check("...in the reader's own words", /already a category/.test(reader.error ?? ""), String(reader.error));
+
+    await reader.applyMenuAction({ type: "cancel-move" });
+    check("Back returns to the feed menu", reader.menu?.stage === "none" && calls.length === 0);
+    check("...with its ordinary items again", reader.menuModel?.move !== null && reader.menuModel?.remove !== null);
+  }
+
+  {
     const reader = fresh();
     const feed = { id: "feed/1", title: "Ars Technica" };
     reply = (url) => {

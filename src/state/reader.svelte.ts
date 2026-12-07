@@ -98,7 +98,7 @@ import {
   type AddOnState,
 } from "../lib/api-snapshot";
 import { resolveIndent } from "../lib/indent";
-import { feedMenu, categoryMenu, type MenuAction, type MenuModel, type MenuStage, type Point } from "../lib/contextmenu";
+import { checkCategoryName, feedMenu, categoryMenu, type MenuAction, type MenuModel, type MenuStage, type Point } from "../lib/contextmenu";
 import { removal } from "./removal.svelte";
 import { feedsOf, findRemoval, type RemovedEntry, type RemovedKind } from "../lib/removal";
 import { ledger } from "../lib/extract-ledger";
@@ -1448,6 +1448,10 @@ export class ReaderState {
       this.isFeedPinned(menu.target.id),
       this.feedExtract(menu.target.id),
       this.feedTruncated(menu.target.id),
+      menu.stage === "confirm" || menu.stage === "move" || menu.stage === "name"
+        ? menu.stage
+        : "none",
+      this.moveTargets(menu.target.id),
     );
   }
 
@@ -2445,6 +2449,51 @@ export class ReaderState {
         this.menu =
           menu.stage === "unfile" || menu.stage === "feeds" ? { ...menu, stage: "choose" } : null;
         return null;
+      case "open-move":
+        if (target.kind !== "feed") {
+          this.menu = null;
+          return null;
+        }
+        this.menu = { ...menu, stage: "move" };
+        return null;
+      case "open-new-category":
+        if (target.kind !== "feed") {
+          this.menu = null;
+          return null;
+        }
+        this.menu = { ...menu, stage: "name" };
+        return null;
+      case "cancel-move":
+        // The move's two steps are one question; backing out of either returns
+        // to the feed menu rather than closing it.
+        this.menu = { ...menu, stage: "none" };
+        return null;
+      case "move-to": {
+        this.menu = null;
+        if (target.kind !== "feed") return null;
+        await this.moveFeedTo(target.id, action.to);
+        return null;
+      }
+      case "new-category": {
+        if (target.kind !== "feed") {
+          this.menu = null;
+          return null;
+        }
+        const asked = checkCategoryName(
+          action.name,
+          this.allCategories.map((group) => group.label),
+        );
+        // The form checks this before it submits; a name that got past it is a
+        // bug, not a choice, so nothing is written and the menu stays open on
+        // the form with the reason in the app's own error line.
+        if (asked.problem !== null) {
+          this.error = asked.problem;
+          return null;
+        }
+        this.menu = null;
+        await this.moveFeedTo(target.id, asked.name);
+        return null;
+      }
       case "remove-feed": {
         this.menu = null;
         if (target.kind !== "feed") return null;
@@ -4061,6 +4110,35 @@ export class ReaderState {
   }
 
   /**
+   * The places a feed can move to, in the order the list draws them.
+   *
+   * Uncategorized first because it is where a feed with no label lives, then
+   * the categories the sidebar is showing. The list follows the sidebar's own
+   * order, so the menu and the tree never disagree about where a category is.
+   */
+  moveTargets(streamId: string): { label: string; current: boolean }[] {
+    const feed = this.subscriptions.find((candidate) => candidate.id === streamId);
+    const current =
+      feed?.categories?.find((entry) => entry.id.startsWith(LABEL_PREFIX))?.label ??
+      "Uncategorized";
+    const labels = this.allCategories
+      .map((group) => group.label)
+      .filter((label) => label !== "Uncategorized");
+    return ["Uncategorized", ...labels].map((label) => ({ label, current: label === current }));
+  }
+
+  /**
+   * Moves a feed from its menu, which is the same write a drag makes.
+   *
+   * A drag knows the slot it was dropped in; the menu has no slot, so the feed
+   * is filed at the end of the category's order. `null` is Uncategorized — the
+   * absence of a label, not a label called that.
+   */
+  async moveFeedTo(streamId: string, label: string | null): Promise<boolean> {
+    return this.arrangeFeed(streamId, label ?? "Uncategorized", null);
+  }
+
+  /**
    * Files a feed into a category, in the slot it was dropped on.
    *
    * Two different facts, stored in two different places on purpose:
@@ -4069,10 +4147,10 @@ export class ReaderState {
    *   order for feeds in a folder, so the arrangement is drawn from the local
    *   lists and mirrored to the account's `/v1/positions` document after the
    *   drag. The move is drawn at once and sent afterwards, never waited on.
-   * - **Membership** is the server's. A feed that showed under Design here and
-   *   under Tech on the website would be a lie that survives until the next
-   *   reload, so the move is sent as a real `ac=edit` and rolled back if the
-   *   server refuses it.
+   * - **Membership** is the library's: the account's `ac=edit`, or the device
+   *   library's own folder row. A feed that showed under Design here and under
+   *   Tech on the website would be a lie that survives until the next reload,
+   *   so the move is sent as a real write and rolled back if it is refused.
    */
   async arrangeFeed(streamId: string, category: string, before: string | null): Promise<boolean> {
     const feed = this.subscriptions.find((candidate) => candidate.id === streamId);
@@ -4111,14 +4189,6 @@ export class ReaderState {
       targetLabel === null
         ? []
         : [{ id: `${LABEL_PREFIX}${targetLabel}`, label: targetLabel }];
-
-    const session = this.session;
-    if (session === null) {
-      feed.categories = previousCategories;
-      this.feedOrder = previousOrder;
-      this.savePrefs();
-      return false;
-    }
 
     this.feedBusy = true;
     try {
