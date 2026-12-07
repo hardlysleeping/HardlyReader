@@ -178,7 +178,7 @@ try {
   // State first: the components import them by the names the compiler rewrites.
   // Libraries first: a `.ts` module Node loads in place cannot resolve its own
   // extensionless imports, so anything below them is built and rewritten too.
-  for (const lib of ["src/lib/article-filter.ts", "src/lib/version.ts", "src/lib/list-view.ts", "src/lib/sync-setup.ts", "src/lib/prefs-sync.ts", "src/lib/account-device.ts", "src/lib/images.ts", "src/lib/image-cache.ts"]) {
+  for (const lib of ["src/lib/article-filter.ts", "src/lib/version.ts", "src/lib/list-view.ts", "src/lib/sync-setup.ts", "src/lib/prefs-sync.ts", "src/lib/account-device.ts", "src/lib/images.ts", "src/lib/image-cache.ts", "src/lib/removal.ts"]) {
     buildRunes(lib);
   }
 
@@ -203,6 +203,9 @@ try {
   // The Sync section's last row reads the reader's own answer about the server's
   // add-on, so the reader store is built here too — after the modules it imports,
   // which is what lets its rewritten imports point at their generated copies.
+  // The Recently removed section: its records are a store of their own, and the
+  // reader imports it to decide when to send them — so it is built first.
+  buildRunes("src/state/removal.svelte.ts");
   buildRunes("src/state/reader.svelte.ts");
 
   // The Category icons section: the store's shape lives in `lib/icons` (which
@@ -238,6 +241,7 @@ try {
   await buildComponent("src/components/MessagesPanel.svelte");
   await buildComponent("src/components/PostListPanel.svelte");
   await buildComponent("src/components/ReadingPanel.svelte");
+  await buildComponent("src/components/RemovedPanel.svelte");
   await buildComponent("src/components/ThemePanel.svelte");
   ({ default: SettingsPanel } = await import(await buildComponent("src/components/SettingsPanel.svelte")));
 
@@ -292,10 +296,11 @@ try {
     // its own (Accounts holds the pairing block, Account the address change), and
     // the question here is how many *sections* there are.
     const sections = (markup) => (markup.match(/<details[^>]*class="sec/g) ?? []).length;
-    // Nine now: Category icons joined the desktop set, then Gestures (thirteen
-    // ids, four of them phone-only or filtered out here).
-    check("there are nine sections", sections(body) === 9, String(sections(body)));
-    check("every one is a disclosure with a summary", count(body, 'class="sum') === 9, String(count(body, 'class="sum')));
+    // Ten now: Category icons joined the desktop set, then Gestures, then
+    // Recently removed (sixteen ids, five of them phone-only or filtered out
+    // here).
+    check("there are ten sections", sections(body) === 10, String(sections(body)));
+    check("every one is a disclosure with a summary", count(body, 'class="sum') === 10, String(count(body, 'class="sum')));
     check("every section is named", SECTIONS.every((label) => new RegExp(`<span class="label[^"]*">${label}(?:<!--[^>]*-->)*</span>`).test(body)));
     check("and says what is in it", SECTIONS.every((label) => hasClass(section(body, label), "note")));
     // Native `<details>` is the mechanism: the content is inside the disclosure,
@@ -361,6 +366,22 @@ try {
       const part = section(body, "Refreshing");
       return part.includes('aria-label="Sync automatically"') && part.includes('aria-label="How often to sync automatically"') && /\d+h</.test(part);
     })());
+
+    // The offline copy's limits, beside the switch that turns it on. The row can
+    // only say what is kept; a reader who meets the edge of it on a train should
+    // have read the edge in Settings first, so the three limits are asserted as
+    // words in the same section — a post never opened has only its feed's text, a
+    // picture never drawn has no bytes, and nothing is fetched without the server.
+    check("Refreshing states what the offline copy does not keep", (() => {
+      const raw = section(body, "Refreshing");
+      const part = prose(raw);
+      return (
+        raw.includes('aria-label="Keep feeds for offline"') &&
+        part.includes("Offline keeps what was already fetched.") &&
+        part.includes("a picture you have not seen has no bytes on this device") &&
+        part.includes("new posts never arrive offline.")
+      );
+    })(), prose(section(body, "Refreshing")).slice(0, 200));
 
     check("About is the version, and it is the build's", (() => {
       const manifest = JSON.parse(read("package.json"));
@@ -486,7 +507,7 @@ try {
     // every row in them is one the app already had — the same slider, the same
     // `reading` writes.
     const sectionsOn = (body) => (body.match(/<details[^>]*class="sec/g) ?? []).length;
-    check("a phone is offered both sections its chrome gives up", sectionsOn(phone) === 11, String(sectionsOn(phone)));
+    check("a phone is offered both sections its chrome gives up", sectionsOn(phone) === 12, String(sectionsOn(phone)));
 
     const feeds = section(phone, "Feeds");
     check(

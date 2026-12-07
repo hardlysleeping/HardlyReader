@@ -229,10 +229,22 @@ const bodyOf = (call) => new URLSearchParams(call.body ?? "");
     "arrangeFeed hands the move the same to/from it always did",
     /await backend\.moveFeed\(\{ streamId, to: targetLabel, from: currentLabel \}\)/.test(flat),
   );
+  // Two callers, one request shape. The drag is the obvious one; the other is
+  // the removal window finishing, which unfiles a removed category's feeds by
+  // handing each the label it is leaving. Nothing else in this file moves a feed.
+  const moves = [...state.matchAll(/\.moveFeed\(([\s\S]{0,120}?)\)/g)].map((match) =>
+    match[1].replace(/\s+/g, " ").trim(),
+  );
   check(
-    "the move is made once, from one place",
-    state.match(/\.moveFeed\(/g)?.length === 1,
-    `${state.match(/\.moveFeed\(/g)?.length}`,
+    "every move names a stream, a target and a source — no other call shape exists",
+    moves.length === 2 && moves.every((args) => /^\{ streamId[\s\S]*to:[\s\S]*from:/.test(args)),
+    moves.join(" | "),
+  );
+  check(
+    "...the drag by the feed's own label, the sweep by the category's",
+    moves.some((args) => args === "{ streamId, to: targetLabel, from: currentLabel }") &&
+      moves.some((args) => args === "{ streamId: feedId, to: null, from: entry.id }"),
+    moves.join(" | "),
   );
   check(
     "a failed move still restores the categories the feed had",

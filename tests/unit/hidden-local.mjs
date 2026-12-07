@@ -92,6 +92,13 @@ const buildFloodsModule = () =>
     '"../lib/floods"': "src/lib/floods.ts",
   });
 
+/** The removed-row store the reader reads and writes. */
+const buildRemovalModule = () =>
+  buildRunesModule("removal.svelte.ts", "removal.mjs", {
+    '"../lib/removal"': "src/lib/removal.ts",
+    '"../lib/account-key"': "src/lib/account-key.ts",
+  });
+
 function buildReaderModule() {
   const source = readFileSync(join(ROOT, "src/state/reader.svelte.ts"), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -120,6 +127,8 @@ function buildReaderModule() {
     .replaceAll('\"./reading.svelte\"', JSON.stringify(buildReadingModule()))
     .replaceAll('\"./theme.svelte\"', JSON.stringify(buildThemeModule()))
     .replaceAll('\"./floods.svelte\"', JSON.stringify(buildFloodsModule()))
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"./removal.svelte"', JSON.stringify(buildRemovalModule()))
     .replaceAll('"../lib/stream-cycle"', JSON.stringify(absolute("src/lib/stream-cycle.ts")))
     .replaceAll('"../lib/dwell"', JSON.stringify(absolute("src/lib/dwell.ts")))
     .replaceAll('"../lib/contextmenu"', JSON.stringify(absolute("src/lib/contextmenu.ts")))

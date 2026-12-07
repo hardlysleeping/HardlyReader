@@ -33,6 +33,7 @@ import {
   isRead,
   isStarred,
   listSubscriptions,
+  HttpError,
   listTags,
   moveFeed as moveFeedOnServer,
   subscribe,
@@ -97,7 +98,9 @@ import {
   type AddOnState,
 } from "../lib/api-snapshot";
 import { resolveIndent } from "../lib/indent";
-import { feedMenu, categoryMenu, type MenuAction, type MenuModel, type Point } from "../lib/contextmenu";
+import { feedMenu, categoryMenu, type MenuAction, type MenuModel, type MenuStage, type Point } from "../lib/contextmenu";
+import { removal } from "./removal.svelte";
+import { feedsOf, findRemoval, type RemovedEntry, type RemovedKind } from "../lib/removal";
 import { ledger } from "../lib/extract-ledger";
 import { choiceFromMode, modeFromChoice, type FullTextMode } from "../lib/full-text";
 import {
@@ -1416,27 +1419,36 @@ export class ReaderState {
    * inside the sidebar would be positioned against that element on narrow
    * layouts, where the sidebar is a transformed drawer. The shell renders it.
    */
-  menu = $state<{ x: number; y: number; target: MenuTarget; confirming: boolean } | null>(null);
+  menu = $state<{ x: number; y: number; target: MenuTarget; stage: MenuStage } | null>(null);
 
   /** The items to draw for the open menu, or null when none is open. */
   get menuModel(): MenuModel | null {
     const menu = this.menu;
     if (menu === null) return null;
-    return menu.target.kind === "category"
-      ? categoryMenu(
-          this.hiddenScope,
-          menu.target.label,
-          this.isCategoryPinned(menu.target.label),
-          this.hiddenAuthority,
-          this.pinsOnDevice,
-        )
-      : feedMenu(
-          menu.target.title,
-          menu.confirming,
-          this.isFeedPinned(menu.target.id),
-          this.feedExtract(menu.target.id),
-          this.feedTruncated(menu.target.id),
-        );
+    if (menu.target.kind === "category") {
+      // The category's walk: `choose`, then `unfile`/`feeds`. A feed's `confirm`
+      // is not a stage this menu has, so anything else is the ordinary menu.
+      const stage =
+        menu.stage === "choose" || menu.stage === "unfile" || menu.stage === "feeds"
+          ? menu.stage
+          : "none";
+      return categoryMenu(
+        this.hiddenScope,
+        menu.target.label,
+        this.isCategoryPinned(menu.target.label),
+        this.hiddenAuthority,
+        this.pinsOnDevice,
+        stage,
+        this.categoryFeedCount(menu.target.label),
+      );
+    }
+    return feedMenu(
+      menu.target.title,
+      menu.stage === "confirm",
+      this.isFeedPinned(menu.target.id),
+      this.feedExtract(menu.target.id),
+      this.feedTruncated(menu.target.id),
+    );
   }
 
   /** The view the authority is actually applying. */
@@ -2382,7 +2394,7 @@ export class ReaderState {
    * menu is already open by the time it lands.
    */
   openCategoryMenu(label: string, point: Point): void {
-    this.menu = { x: point.x, y: point.y, target: { kind: "category", label }, confirming: false };
+    this.menu = { x: point.x, y: point.y, target: { kind: "category", label }, stage: "none" };
     // Only when the server's state is missing: re-reading a state that is already there would put
     // a request behind every right-click. The question is about the *server*, not about whether a
     // set exists — a library that keeps its own set still wants to notice the day the extension
@@ -2398,7 +2410,7 @@ export class ReaderState {
       x: point.x,
       y: point.y,
       target: { kind: "feed", id: feed.id, title: feed.title },
-      confirming: false,
+      stage: "none",
     };
   }
 
@@ -2424,15 +2436,40 @@ export class ReaderState {
 
     switch (action.type) {
       case "confirm-remove":
-        this.menu = { ...menu, confirming: true };
+        this.menu = { ...menu, stage: "confirm" };
         return null;
       case "cancel-remove":
-        this.menu = { ...menu, confirming: false };
+        // Back out of a confirmation. A category's second step returns to the
+        // choice it was made from rather than closing: the reader changing their
+        // mind about *which* removal wants the other option, not the menu gone.
+        this.menu =
+          menu.stage === "unfile" || menu.stage === "feeds" ? { ...menu, stage: "choose" } : null;
         return null;
       case "remove-feed": {
         this.menu = null;
         if (target.kind !== "feed") return null;
         await this.removeFeed(target.id);
+        return null;
+      }
+      case "remove-category":
+        if (target.kind !== "category") {
+          this.menu = null;
+          return null;
+        }
+        this.menu = { ...menu, stage: "choose" };
+        return null;
+      case "category-unfile":
+        this.menu = { ...menu, stage: "unfile" };
+        return null;
+      case "category-remove-feeds":
+        this.menu = { ...menu, stage: "feeds" };
+        return null;
+      case "confirm-category-unfile":
+      case "confirm-category-remove-feeds": {
+        this.menu = null;
+        if (target.kind !== "category") return null;
+        const fate = action.type === "confirm-category-unfile" ? "unfile" : "remove";
+        await this.removeCategory(target.label, fate);
         return null;
       }
       case "hidden":
@@ -2922,20 +2959,40 @@ export class ReaderState {
   private allCategoriesMemo: {
     subscriptions: Subscription[];
     feedOrder: string[];
+    records: RemovedEntry[];
     value: CategoryGroup[];
   } | null = null;
 
+  /**
+   * Every feed the sidebar draws, minus the removed ones.
+   *
+   * The removal is applied here rather than in the component so that one answer
+   * serves every surface: the rows, the counts, the empty state and the drag
+   * seeding all read this. A removed feed is skipped outright, and a category
+   * whose every feed is gone stops existing because no feed carries it — which
+   * is also what makes a category-level removal disappear without a second rule.
+   */
   get allCategories(): CategoryGroup[] {
     const memo = this.allCategoriesMemo;
-    if (memo !== null && memo.subscriptions === this.subscriptions && memo.feedOrder === this.feedOrder) {
+    const records = removal.records;
+    if (
+      memo !== null &&
+      memo.subscriptions === this.subscriptions &&
+      memo.feedOrder === this.feedOrder &&
+      memo.records === records
+    ) {
       return memo.value;
     }
+    const hiddenFeeds = removal.feedIds;
+    const hiddenLabels = removal.categoryLabels;
     const groups = new Map<string, CategoryGroup>();
     for (const feed of this.subscriptions) {
+      if (hiddenFeeds.has(feed.id)) continue;
       const cats = feed.categories?.length
         ? feed.categories
         : [{ id: "user/-/label/Uncategorized", label: "Uncategorized" }];
       for (const category of cats) {
+        if (hiddenLabels.has(category.label)) continue;
         const group = groups.get(category.id) ?? {
           id: category.id,
           label: category.label,
@@ -2959,7 +3016,12 @@ export class ReaderState {
         ),
       }))
       .sort((a, b) => a.label.localeCompare(b.label));
-    this.allCategoriesMemo = { subscriptions: this.subscriptions, feedOrder: this.feedOrder, value };
+    this.allCategoriesMemo = {
+      subscriptions: this.subscriptions,
+      feedOrder: this.feedOrder,
+      records,
+      value,
+    };
     return value;
   }
 
@@ -3022,8 +3084,42 @@ export class ReaderState {
     return value;
   }
 
+  /**
+   * A stream's unread count, with the removed feeds taken out.
+   *
+   * The server answers per feed and per label, and its label and Reading-list
+   * numbers are sums over the feeds inside them. A row that has left the sidebar
+   * must leave those sums too, or "removed" reads as "still counting". The feed's
+   * own count is still in the map — nothing was sent, so nothing was forgotten —
+   * which is exactly what lets a restore put the number back.
+   *
+   * A removed *category* subtracts nothing: its feeds are still subscribed and
+   * still counted, they have only been unfiled, so the label's own number is
+   * already the server's answer for what is left in it.
+   */
   countFor(id: string): number {
-    return this.counts.get(id) ?? 0;
+    const base = this.counts.get(id) ?? 0;
+    const records = removal.records;
+    if (records.length === 0 || this.counts.size === 0) return base;
+    const hidden = removal.feedIds;
+    if (hidden.size === 0) return base;
+    if (hidden.has(id)) return 0;
+    const list = id === READING_LIST;
+    const label = id.startsWith(LABEL_PREFIX) ? id.slice(LABEL_PREFIX.length) : null;
+    if (!list && label === null) return base;
+    let quiet = 0;
+    for (const entry of records) {
+      if (entry.kind === "feed") {
+        if (!list && (entry.folder ?? "Uncategorized") !== label) continue;
+        quiet += this.counts.get(entry.id) ?? 0;
+      } else if (list) {
+        // A removed category takes its feeds out of the list's total too: their
+        // posts are filtered from the list, so the badge must agree. Its own
+        // label row is gone, so there is no label badge left to correct.
+        for (const feedId of feedsOf(entry)) quiet += this.counts.get(feedId) ?? 0;
+      }
+    }
+    return Math.max(0, base - quiet);
   }
 
   /**
@@ -3132,6 +3228,9 @@ export class ReaderState {
     this.session = profile.session;
     this.error = null;
     this.loadPrefs();
+    // The account's removals, before the sidebar paints: a row that is waiting in
+    // Recently removed must not flash in the tree as the account switches.
+    removal.setScope(this.scope);
     // The account's copy is read once, behind the first paint: the prefs above
     // are already what the sidebar draws, so this must not be awaited here.
     this.positionsLanded = this.adoptPositionsFromAccount().catch(() => {});
@@ -3149,6 +3248,10 @@ export class ReaderState {
     // when both landed — a failed launch leaves this at zero, which is how auto
     // sync knows to retry at once instead of waiting out an interval.
     if (sidebarLanded && this.error === null) this.lastSyncAt = Date.now();
+    // A removal whose window ran out while the app was closed sends now. After the
+    // sidebar, not before: what the reader sees first is their library, and a
+    // feed quietly leaving the server is not something to wait on.
+    if (sidebarLanded) void this.sweepRemovals();
     // A library on this device has no crawler behind it, so this is the crawl.
     // Started after the stored articles are drawn rather than before: what the
     // reader already had is worth seeing without waiting for the network.
@@ -3738,6 +3841,19 @@ export class ReaderState {
   }
 
   /**
+   * Subscribes a list the reader chose, rather than one they typed.
+   *
+   * Discover's rows arrive as entries — url, optional folder — which is exactly what an OPML
+   * import carries, so they take the same loop: sequential, one sidebar reload, failures
+   * reported with the server's words. The difference is only where the list came from, and
+   * that is the caller's business.
+   */
+  async subscribeChosen(entries: readonly FeedEntry[]): Promise<AddFeedsResult> {
+    if (!this.canRead || this.feedBusy || entries.length === 0) return { added: [], failed: [] };
+    return this.subscribeEach(entries);
+  }
+
+  /**
    * The loop both entry points share.
    *
    * The subscribing itself is `lib/subscribe-feeds` — the same function the
@@ -3772,30 +3888,176 @@ export class ReaderState {
   }
 
   /**
-   * Unsubscribes a feed, then re-reads the subscription list.
+   * Removes a feed from the sidebar, without unsubscribing it.
+   *
+   * Removal is **hiding now, unsubscribing later**: the record takes the row out
+   * of every surface, and nothing is sent, so the subscription — and with it the
+   * feed's posts and read state — survives the thirty days. Restore simply drops
+   * the record. See `lib/removal` for why the alternative was refused.
    *
    * If the removed feed was the open stream, the reading list takes its place:
-   * leaving the app pointed at a stream that no longer exists would only
+   * leaving the app pointed at a row the sidebar no longer draws would only
    * produce an error banner on the next reload.
    */
   async removeFeed(streamId: string): Promise<boolean> {
-    if (!this.canRead || this.feedBusy) return false;
-    const backend = this.source();
+    if (!this.canRead) return false;
+    const feed = this.subscriptions.find((candidate) => candidate.id === streamId);
+    if (feed === undefined) return false;
+    const folder = feed.categories?.find((entry) => entry.id.startsWith(LABEL_PREFIX))?.label;
+    const record: RemovedEntry = {
+      kind: "feed",
+      id: streamId,
+      title: feed.title,
+      removedAt: Date.now(),
+    };
+    if (feed.url) record.url = feed.url;
+    if (feed.iconUrl) record.iconUrl = feed.iconUrl;
+    if (folder !== undefined) record.folder = folder;
+    removal.add(record);
+    this.flashNotice(`${feed.title} moved to Recently removed.`);
+    if (this.activeStream === streamId) await this.openStream(READING_LIST, "Reading list");
+    return true;
+  }
 
-    this.feedBusy = true;
+  /**
+   * Removes a category: the row leaves the sidebar, and the choice made in the
+   * menu decides what happens to its feeds when the window runs out.
+   *
+   * Nothing is written on the server now. The category's feeds are still
+   * subscribed and still carrying the label; they are hidden because the label
+   * is, and at the end of the window the sweep either unfiles them (they reappear
+   * under Uncategorized) or unsubscribes them. Restore in the meantime drops the
+   * record, and the feeds come back exactly where they were.
+   */
+  async removeCategory(label: string, fate: "unfile" | "remove"): Promise<boolean> {
+    if (!this.canRead) return false;
+    const group = this.allCategories.find((candidate) => candidate.label === label);
+    if (group === undefined || group.feeds.length === 0) return false;
+    const feeds = group.feeds.map((feed) => feed.id);
+    removal.add({
+      kind: "category",
+      id: label,
+      title: label,
+      feeds: feeds.join(" "),
+      fate,
+      removedAt: Date.now(),
+    });
+    this.flashNotice(`${label} moved to Recently removed.`);
+    const open = this.activeStream;
+    if (open === group.id || feeds.includes(open)) {
+      await this.openStream(READING_LIST, "Reading list");
+    }
+    return true;
+  }
+
+  /** How many feeds a category still holds, for the removal's own wording. */
+  private categoryFeedCount(label: string): number {
+    return this.allCategories.find((group) => group.label === label)?.feeds.length ?? 0;
+  }
+
+  /**
+   * Puts a removed row back.
+   *
+   * The record is the only place the removal lived, so dropping it is the whole
+   * restore: the feed is still subscribed, the category's feeds still carry the
+   * label, and the sidebar draws them again on the next read. No request, no
+   * history lost, no second copy to keep in step.
+   */
+  restoreRemoval(kind: RemovedKind, id: string): boolean {
+    return removal.forget(kind, id) !== null;
+  }
+
+  /**
+   * Deletes a removed row for good, now, rather than waiting out the window.
+   *
+   * The server's answer is the gate: the record is dropped only after every
+   * write it stands for has landed, so a network failure leaves the row in
+   * Recently removed to try again rather than claiming a deletion that did not
+   * happen.
+   */
+  async deleteRemovalForGood(kind: RemovedKind, id: string): Promise<boolean> {
+    const entry = findRemoval(removal.records, kind, id);
+    if (entry === null) return false;
+    if (!this.canRead) return false;
+    const done = await this.deliverRemoval(entry);
+    if (done) removal.forget(kind, id);
+    return done;
+  }
+
+  /** True while a sweep is running, so a sync and a launch never race. */
+  private sweeping = false;
+
+  /**
+   * Sends the writes for every record whose thirty days are up.
+   *
+   * Runs at launch and after a sync, never on a timer: an app that is closed is
+   * not a daemon, and a removal that expires overnight is sent the next time it
+   * opens. A failure keeps the record for the next try — never a silent drop.
+   */
+  async sweepRemovals(): Promise<void> {
+    if (!this.canRead || this.sweeping) return;
+    const due = removal.due();
+    if (due.length === 0) return;
+    this.sweeping = true;
+    try {
+      for (const entry of due) {
+        if (await this.deliverRemoval(entry)) removal.forget(entry.kind, entry.id);
+      }
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  /**
+   * The server writes one record stands for.
+   *
+   * A feed record and a category record with `fate: "remove"` unsubscribe. A
+   * category record with `fate: "unfile"` moves each of its feeds out of the
+   * label instead. Either way the answer is whether the whole record landed; a
+   * "no such feed" is done rather than failed, because the point of the record
+   * has been served — something else already removed it.
+   */
+  private async deliverRemoval(entry: RemovedEntry): Promise<boolean> {
+    const backend = this.source();
+    if (entry.kind === "feed") {
+      return this.deliverUnsubscribe(backend, entry.id);
+    }
+    const feeds = feedsOf(entry);
+    if (feeds.length === 0) return true;
+    if (entry.fate === "remove") {
+      const writes = await Promise.all(feeds.map((id) => this.deliverUnsubscribe(backend, id)));
+      return writes.every((done) => done);
+    }
+    const moves = await Promise.all(
+      feeds.map(async (feedId) => {
+        try {
+          await backend.moveFeed({ streamId: feedId, to: null, from: entry.id });
+          return true;
+        } catch (error) {
+          if (this.alreadyGone(error)) return true;
+          this.error = message(error);
+          return false;
+        }
+      }),
+    );
+    return moves.every((done) => done);
+  }
+
+  private async deliverUnsubscribe(backend: ReaderBackend, streamId: string): Promise<boolean> {
     try {
       await backend.unsubscribe(streamId);
-      await this.loadSidebar();
-      if (this.activeStream === streamId) {
-        await this.openStream(READING_LIST, "Reading list");
-      }
       return true;
     } catch (error) {
+      if (this.alreadyGone(error)) return true;
       this.error = message(error);
       return false;
-    } finally {
-      this.feedBusy = false;
     }
+  }
+
+  /** Whether a failed write means "already gone", which is the same as done. */
+  private alreadyGone(error: unknown): boolean {
+    if (error instanceof HttpError && error.status === 400) return true;
+    return /not subscribed|no such feed|is not subscribed/i.test(message(error));
   }
 
   /**
@@ -4198,6 +4460,9 @@ export class ReaderState {
         this.loadSidebar(this.syncReport),
         this.reloadStream({ force: true, report: this.syncReport }),
       ]);
+      // A sync is the app's other "it opened" moment: a window that ran out since
+      // the last one sends here.
+      if (this.error === null) void this.sweepRemovals();
       // After the list the reader is looking at, never before it: keeping a copy of
       // every feed is background work, and a sync that waited for it would feel
       // slower in exchange for something nobody asked to watch.

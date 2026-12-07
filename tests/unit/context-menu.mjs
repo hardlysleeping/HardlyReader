@@ -358,15 +358,17 @@ function state(overrides = {}) {
 {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const source = readFileSync(join(root, "src/state/reader.svelte.ts"), "utf8");
-  const removeFeed = source.slice(source.indexOf("async removeFeed("));
+  const removeFeed = source.slice(source.indexOf("async removeFeed("), source.indexOf("async removeCategory("));
+  // Removal is a record, not a server write: the subscription has to survive the
+  // thirty days for Restore to be an honest restore.
   check(
-    "removing a feed is a library call, not an extension one",
-    /backend\.unsubscribe\(streamId\)/.test(removeFeed.slice(0, 900)),
-    "removeFeed should hand the stream id to the library backend",
+    "removing a feed writes one record and sends nothing",
+    /removal\.add\(record\)/.test(removeFeed) && !/backend\.unsubscribe/.test(removeFeed),
   );
+  check("the record carries the folder so a restore files it back", /record\.folder = folder/.test(removeFeed));
   check(
     "removing a feed is not routed through the adapter",
-    !/hardlyread/i.test(removeFeed.slice(0, 900)),
+    !/hardlyread/i.test(removeFeed),
   );
 }
 
@@ -455,6 +457,74 @@ function state(overrides = {}) {
     "a local library is asked to fetch, as the sync does",
     /const fetcher = this\.source\(\)\.fetchNew;/.test(row) && /fetcher\.call\(this\.source\(\), \{ wake: "manual" \}\)/.test(row),
   );
+}
+
+/* ---------------------------------------------------------------------------
+ * Removing a category: two options, then a confirmation
+ *
+ * Deleting a category is two questions, not one. What happens to its feeds is a
+ * choice (unfile them, or unsubscribe them), and only once that is answered does
+ * the menu ask to confirm the answer. One word for two very different outcomes
+ * would be a trap, and a confirmation before the choice would confirm the wrong
+ * thing.
+ * ------------------------------------------------------------------------- */
+{
+  const opening = categoryMenu(state(), "Technology", false, "extension", false, "none", 3);
+  check("the ordinary category menu offers one removal item", opening.remove?.label === "Delete category…");
+  check("...which asks the question, it does not remove", opening.remove?.action.type === "remove-category");
+  check("...and nothing is being confirmed yet", opening.confirm.length === 0);
+  check("the removal item is never disabled", opening.remove?.disabled === false);
+
+  const choosing = categoryMenu(state(), "Technology", false, "extension", false, "choose", 3);
+  check("the choice replaces the ordinary items", choosing.remove === null && choosing.toggle === null && choosing.pin === null);
+  check("...with exactly two outcomes and a way out", choosing.confirm.length === 3);
+  check(
+    "the first keeps the feeds",
+    choosing.confirm[0].action.type === "category-unfile" && /stay subscribed/.test(choosing.confirm[0].hint ?? ""),
+  );
+  check(
+    "the second removes them",
+    choosing.confirm[1].action.type === "category-remove-feeds" && /unsubscribes/.test(choosing.confirm[1].hint ?? ""),
+  );
+  check("the way out closes the menu", choosing.confirm[2].action.type === "cancel-remove");
+  check("the choice names the number it is about", /its 3 feeds/.test(choosing.note ?? ""), String(choosing.note));
+  check("one feed is said in the singular", /its feed/.test(categoryMenu(state(), "Technology", false, "extension", false, "choose", 1).note ?? ""));
+
+  const confirmUnfile = categoryMenu(state(), "Technology", false, "extension", false, "unfile", 3);
+  check("choosing to keep them asks a second time", confirmUnfile.confirm[0].action.type === "confirm-category-unfile");
+  check("...with Back to the choice, not to a closed menu", confirmUnfile.confirm[1].action.type === "cancel-remove");
+  check("...and says what stays", /stay subscribed/.test(confirmUnfile.note ?? ""), String(confirmUnfile.note));
+
+  const confirmFeeds = categoryMenu(state(), "Technology", false, "extension", false, "feeds", 3);
+  check("choosing to remove them asks to confirm that answer", confirmFeeds.confirm[0].action.type === "confirm-category-remove-feeds");
+  check("...naming the feeds in the sentence", /3 feeds/.test(confirmFeeds.note ?? ""), String(confirmFeeds.note));
+  check("...and Back returns to the choice", confirmFeeds.confirm[1].action.type === "cancel-remove");
+
+  // The confirmation has to come *after* the choice, which is the order the
+  // stages walk: none -> choose -> unfile/feeds. A menu that confirmed first
+  // would confirm a question nobody had answered.
+  const readerSource = readFileSync(new URL("../../src/state/reader.svelte.ts", import.meta.url), "utf8");
+  check(
+    "the menu walks none -> choose -> confirm",
+    /case "remove-category":[\s\S]{0,260}stage: "choose"/.test(readerSource) &&
+      /case "category-unfile":[\s\S]{0,80}stage: "unfile"/.test(readerSource) &&
+      /case "category-remove-feeds":[\s\S]{0,80}stage: "feeds"/.test(readerSource),
+  );
+  check(
+    "Back from a confirmation returns to the choice",
+    /menu\.stage === "unfile" \|\| menu\.stage === "feeds" \? \{ \.\.\.menu, stage: "choose" \} : null/.test(readerSource),
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * The feed removal says what it now does
+ * ------------------------------------------------------------------------- */
+{
+  const feed = feedMenu("Ars Technica", true);
+  check("a feed's confirmation names the window", /thirty days/.test(feed.note ?? ""), String(feed.note));
+  check("...and promises Restore puts it back", /Restore puts it back/.test(feed.note ?? ""));
+  check("...and says what happens after", /unsubscribed/.test(feed.note ?? ""));
+  check("the second step holds both answers", feed.confirm.map((item) => item.action.type).join(",") === "remove-feed,cancel-remove");
 }
 
 console.log(`\n${checks} checks, ${failures} failure(s)`);

@@ -110,6 +110,29 @@ function buildFloodsModule() {
   return pathToFileURL(out).href;
 }
 
+/**
+ * The removed-row store the reader reads and writes.
+ *
+ * Compiled here rather than imported in place: it is a runes module, and it
+ * carries its own relative imports (`../lib/removal`, `../lib/account-key`),
+ * which would resolve from the generated directory instead of the source tree.
+ */
+function buildRemovalModule() {
+  const source = readFileSync(join(ROOT, "src/state/removal.svelte.ts"), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    fileName: "removal.svelte.ts",
+  });
+  const compiled = compileModule(outputText, { generate: "client", filename: "removal.svelte.ts" });
+  const code = compiled.js.code
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"../lib/account-key"', JSON.stringify(absolute("src/lib/account-key.ts")));
+  mkdirSync(GEN_DIR, { recursive: true });
+  const out = join(GEN_DIR, "removal.mjs");
+  writeFileSync(out, code);
+  return pathToFileURL(out).href;
+}
+
 function buildReaderModule() {
   const source = readFileSync(join(ROOT, "src/state/reader.svelte.ts"), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -138,6 +161,8 @@ function buildReaderModule() {
     .replaceAll('"./reading.svelte"', JSON.stringify(buildReadingModule()))
     .replaceAll('"./theme.svelte"', JSON.stringify(buildThemeModule()))
     .replaceAll('"./floods.svelte"', JSON.stringify(buildFloodsModule()))
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"./removal.svelte"', JSON.stringify(buildRemovalModule()))
     .replaceAll('"../lib/stream-cycle"', JSON.stringify(absolute("src/lib/stream-cycle.ts")))
     .replaceAll('"../lib/dwell"', JSON.stringify(absolute("src/lib/dwell.ts")))
     .replaceAll('"../lib/contextmenu"', JSON.stringify(absolute("src/lib/contextmenu.ts")))

@@ -52,6 +52,8 @@ const readingModule = () =>
   generated("src/state/reading.svelte.ts", "reading", [
     ['"../lib/list-view"', absolute("src/lib/list-view.ts")],
   ]);
+/** The removed-row store the reader reads and writes. */
+const removalModule = () => generated("src/state/removal.svelte.ts", "removal");
 const themeModule = () => generated("src/state/theme.svelte.ts", "theme");
 const floodsModule = () => generated("src/state/floods.svelte.ts", "floods");
 
@@ -99,6 +101,8 @@ export function buildReaderModule() {
     .replaceAll('"./reading.svelte"', JSON.stringify(readingModule()))
     .replaceAll('"./theme.svelte"', JSON.stringify(themeModule()))
     .replaceAll('"./floods.svelte"', JSON.stringify(floodsModule()))
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"./removal.svelte"', JSON.stringify(removalModule()))
     .replaceAll('"./hidden-write"', JSON.stringify(absolute("src/state/hidden-write.ts")))
     .replaceAll('"./hidden"', JSON.stringify(absolute("src/state/hidden.ts")))
     .replaceAll('"./favorites"', JSON.stringify(absolute("src/state/favorites.ts")))

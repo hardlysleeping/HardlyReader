@@ -7,7 +7,7 @@
  * open the way the first one was left.
  *
  * The document is a map from a small, fixed set of namespaces (`reading`,
- * `cards`, `theme`, `search`) to `{ updatedAt, value }`. Provenance is per
+ * `cards`, `theme`, `search`, `removed`) to `{ updatedAt, value }`. Provenance is per
  * namespace, not per field and not per blob, and that is deliberate:
  *
  * - Per blob would mean a phone that changed the text size yesterday wipes a
@@ -46,7 +46,7 @@ export const PREFS_API_VERSION = 1;
  * and never written back, so a round trip through an older build cannot erase
  * them on the server — it simply does not understand them.
  */
-export const PREFS_NAMESPACES = ["reading", "theme", "search", "topics", "icons"] as const;
+export const PREFS_NAMESPACES = ["reading", "theme", "search", "topics", "icons", "removed"] as const;
 
 export type PrefsNamespace = (typeof PREFS_NAMESPACES)[number];
 

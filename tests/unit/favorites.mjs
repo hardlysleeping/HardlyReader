@@ -21,6 +21,8 @@ import { pathToFileURL } from "node:url";
 import { compileModule } from "svelte/compiler";
 import ts from "typescript";
 
+import { REMOVAL_WINDOW_MS } from "../../src/lib/removal.ts";
+
 const ROOT = new URL("../../", import.meta.url).pathname;
 const GEN_DIR = join(ROOT, `tests/unit/.gen-${process.pid}`);
 
@@ -113,6 +115,29 @@ function buildFloodsModule() {
   return pathToFileURL(out).href;
 }
 
+/**
+ * The removed-row store the reader reads and writes.
+ *
+ * Compiled here rather than imported in place: it is a runes module, and it
+ * carries its own relative imports (`../lib/removal`, `../lib/account-key`),
+ * which would resolve from the generated directory instead of the source tree.
+ */
+function buildRemovalModule() {
+  const source = readFileSync(join(ROOT, "src/state/removal.svelte.ts"), "utf8");
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    fileName: "removal.svelte.ts",
+  });
+  const compiled = compileModule(outputText, { generate: "client", filename: "removal.svelte.ts" });
+  const code = compiled.js.code
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"../lib/account-key"', JSON.stringify(absolute("src/lib/account-key.ts")));
+  mkdirSync(GEN_DIR, { recursive: true });
+  const out = join(GEN_DIR, "removal.mjs");
+  writeFileSync(out, code);
+  return pathToFileURL(out).href;
+}
+
 function buildReaderModule() {
   const source = readFileSync(join(ROOT, "src/state/reader.svelte.ts"), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -138,6 +163,8 @@ function buildReaderModule() {
     .replaceAll('"./reading.svelte"', JSON.stringify(buildReadingModule()))
     .replaceAll('"./theme.svelte"', JSON.stringify(buildThemeModule()))
     .replaceAll('"./floods.svelte"', JSON.stringify(buildFloodsModule()))
+    .replaceAll('"../lib/removal"', JSON.stringify(absolute("src/lib/removal.ts")))
+    .replaceAll('"./removal.svelte"', JSON.stringify(buildRemovalModule()))
     .replaceAll('"../lib/stream-cycle"', JSON.stringify(absolute("src/lib/stream-cycle.ts")))
     .replaceAll('"../lib/dwell"', JSON.stringify(absolute("src/lib/dwell.ts")))
     .replaceAll('"../lib/contextmenu"', JSON.stringify(absolute("src/lib/contextmenu.ts")))
@@ -546,7 +573,7 @@ const hiddenState = api.parseState({
   check("confirming withdraws the first item", confirming.remove === null);
   check("...offering both answers", confirming.confirm.map((item) => item.label).join(",") === "Remove feed,Cancel", confirming.confirm.map((item) => item.label).join(","));
   check("...with the destructive one first", confirming.confirm[0].action.type === "remove-feed");
-  check("...and a warning", /removes the feed/.test(confirming.note ?? ""), String(confirming.note));
+  check("...and a warning naming the window", /thirty days/.test(confirming.note ?? "") && /unsubscribed/.test(confirming.note ?? ""), String(confirming.note));
 }
 
 /* ---------------------------------------------------------------------------
@@ -559,6 +586,13 @@ writeFileSync(generated, buildReaderModule());
 
 try {
   const { ReaderState } = await import(pathToFileURL(generated).href);
+  // The reader writes removal records into a singleton of its own. Importing the
+  // same built file returns that instance, which is how a block clears what an
+  // earlier one removed instead of leaking a hidden feed into the next check.
+  const { removal } = await import(buildRemovalModule());
+  const resetRemovals = () => {
+    removal.records = [];
+  };
 
   const SERVER = "http://127.0.0.1:18080";
   const FAVORITE_URL = `${SERVER}/api/misc.php/Hardly%20Read/v1/favorites/3`;
@@ -712,13 +746,14 @@ try {
     check("the removal item only asks", reader.menuModel?.remove?.action.type === "confirm-remove", String(reader.menuModel?.remove?.action.type));
 
     await reader.applyMenuAction(reader.menuModel.remove.action);
-    check("choosing Remove asks first instead of removing", reader.menu?.confirming === true && calls.length === 0, `${calls.length} request(s)`);
+    check("choosing Remove asks first instead of removing", reader.menu?.stage === "confirm" && calls.length === 0, `${calls.length} request(s)`);
 
     await reader.applyMenuAction(reader.menuModel.confirm[1].action);
-    check("Cancel backs out with nothing sent", reader.menu?.confirming === false && calls.length === 0);
+    check("Cancel closes with nothing sent", reader.menu === null && calls.length === 0);
 
+    reader.openFeedMenu({ id: "feed/1", title: "Ars Technica" }, { x: 10, y: 20 });
     await reader.applyMenuAction(reader.menuModel.remove.action);
-    check("the second step is still only a question", reader.menu?.confirming === true && calls.length === 0);
+    check("the second step is still only a question", reader.menu?.stage === "confirm" && calls.length === 0);
   }
 
   {
@@ -742,15 +777,146 @@ try {
     check("the menu closes on the confirmed removal", reader.menu === null);
     await pending;
 
-    const edit = calls.find((call) => call.url === EDIT_URL);
-    check("removal asks for a write token first", calls[0].url === TOKEN_URL, calls[0].url);
-    check("removal posts to subscription/edit", edit !== undefined && edit.method === "POST");
-    const params = new URLSearchParams(edit?.body ?? "");
-    check("...with ac=unsubscribe", params.get("ac") === "unsubscribe", String(params.get("ac")));
-    check("...naming the feed's stream id", params.get("s") === "feed/1", String(params.get("s")));
-    check("...and the write token", params.get("T") === "write-token", String(params.get("T")));
-    check("the feed list is refreshed afterwards", calls.some((call) => call.url.startsWith(SUBSCRIPTIONS_URL)));
+    const record = removal.records.find((entry) => entry.kind === "feed" && entry.id === "feed/1");
+    check("removal writes one record", record !== undefined);
+    check("...with the feed's own words", record?.title === "Ars Technica", String(record?.title));
+    check("...and its folder, so a restore files it back", record?.folder === "Technology", String(record?.folder));
+    check("removal sends nothing at all", calls.length === 0, `${calls.length} request(s)`);
+    check("...so the subscription is still there to restore", reader.subscriptions.some((row) => row.id === "feed/1"));
+    check("the reader is told where it went", /Recently removed/.test(reader.notice ?? ""), String(reader.notice));
     check("nothing failed", reader.error === null, String(reader.error));
+    resetRemovals();
+  }
+
+  {
+    // The window running out is what sends the unsubscribe — never the press.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+    const expired = { kind: "feed", id: "feed/1", title: "Ars Technica", removedAt: Date.now() - REMOVAL_WINDOW_MS - 1000 };
+    removal.records = [expired];
+
+    await reader.sweepRemovals();
+    const edit = calls.find((call) => call.url === EDIT_URL);
+    const params = new URLSearchParams(edit?.body ?? "");
+    check("an expired removal unsubscribes", edit !== undefined);
+    check("...with ac=unsubscribe", params.get("ac") === "unsubscribe", String(params.get("ac")));
+    check("...naming the feed it stood for", params.get("s") === "feed/1", String(params.get("s")));
+    check("...carrying the write token", params.get("T") === "write-token", String(params.get("T")));
+    check("...and only then is the record dropped", removal.records.length === 0, String(removal.records.length));
+    check("the window did not take the banner", reader.error === null, String(reader.error));
+  }
+
+  {
+    // A write that fails is not a removal that happened: the record waits.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 500, text: "<p>server is having a moment</p>" };
+      return { status: 200, body: {} };
+    };
+    removal.records = [{ kind: "feed", id: "feed/1", title: "Ars Technica", removedAt: Date.now() - REMOVAL_WINDOW_MS - 1000 }];
+
+    await reader.sweepRemovals();
+    check("a refused unsubscribe keeps the record for next time", removal.records.length === 1, String(removal.records.length));
+    check("...and says so", /moment/.test(reader.error ?? ""), String(reader.error));
+    resetRemovals();
+  }
+
+  {
+    // Already gone is done: something else removed it, which is what the record
+    // asked for. A retry forever would be a row that can never be cleared.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 400, text: "<p>not subscribed</p>" };
+      return { status: 200, body: {} };
+    };
+    removal.records = [{ kind: "feed", id: "feed/1", title: "Ars Technica", removedAt: Date.now() - REMOVAL_WINDOW_MS - 1000 }];
+
+    await reader.sweepRemovals();
+    check("a feed someone else already removed counts as done", removal.records.length === 0, String(removal.records.length));
+    check("...without a banner", reader.error === null, String(reader.error));
+    resetRemovals();
+  }
+
+  {
+    // Delete for good is the same write, sent now instead of at thirty days.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+    removal.records = [{ kind: "feed", id: "feed/2", title: "MoMA", removedAt: Date.now() }];
+
+    const done = await reader.deleteRemovalForGood("feed", "feed/2");
+    check("delete for good sends the unsubscribe now", calls.some((call) => call.url === EDIT_URL));
+    check("...reports it landed", done === true);
+    check("...and clears the row", removal.records.length === 0, String(removal.records.length));
+  }
+
+  {
+    // A category that keeps its feeds is unfiled, not unsubscribed: each feed
+    // leaves the label and nothing else about it changes.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+    removal.records = [{
+      kind: "category",
+      id: "Technology",
+      title: "Technology",
+      feeds: "feed/1 feed/2",
+      fate: "unfile",
+      removedAt: Date.now() - REMOVAL_WINDOW_MS - 1000,
+    }];
+
+    await reader.sweepRemovals();
+    const edits = calls.filter((call) => call.url === EDIT_URL).map((call) => new URLSearchParams(call.body ?? ""));
+    check("an unfiled category moves each feed out", edits.length === 2, String(edits.length));
+    check("...naming the label it is leaving", edits.every((params) => params.get("r") === "user/-/label/Technology"), edits.map((p) => p.get("r")).join(","));
+    check("...and never unsubscribing", edits.every((params) => params.get("ac") === "edit"), edits.map((p) => p.get("ac")).join(","));
+    check("...then the record is dropped", removal.records.length === 0, String(removal.records.length));
+  }
+
+  {
+    // A category that takes its feeds too is a bulk unsubscribe, which is the
+    // other answer to the same question and must not be confused with it.
+    const reader = fresh();
+    reply = (url) => {
+      if (url === TOKEN_URL) return { status: 200, text: "write-token" };
+      if (url === EDIT_URL) return { status: 200, text: "OK" };
+      return { status: 200, body: {} };
+    };
+    removal.records = [{
+      kind: "category",
+      id: "Technology",
+      title: "Technology",
+      feeds: "feed/1 feed/2",
+      fate: "remove",
+      removedAt: Date.now() - REMOVAL_WINDOW_MS - 1000,
+    }];
+
+    await reader.sweepRemovals();
+    const edits = calls.filter((call) => call.url === EDIT_URL).map((call) => new URLSearchParams(call.body ?? ""));
+    check("a removed category unsubscribes each feed", edits.length === 2 && edits.every((params) => params.get("ac") === "unsubscribe"), edits.map((p) => p.get("ac")).join(","));
+    check("...and clears the record", removal.records.length === 0, String(removal.records.length));
+  }
+
+  {
+    // Not yet due: nothing is sent, however many times a sync sweeps.
+    const reader = fresh();
+    reply = () => ({ status: 200, body: {} });
+    removal.records = [{ kind: "feed", id: "feed/1", title: "Ars Technica", removedAt: Date.now() - 1000 }];
+    await reader.sweepRemovals();
+    check("a record inside its window is left alone", calls.length === 0 && removal.records.length === 1, `${calls.length} request(s)`);
+    resetRemovals();
   }
 
   {
@@ -814,6 +980,7 @@ try {
 
     await reader.removeFeed("feed/1");
     check("removing the open feed falls back to the reading list", reader.activeStream === "user/-/state/com.google/reading-list", reader.activeStream);
+    resetRemovals();
   }
 
   {

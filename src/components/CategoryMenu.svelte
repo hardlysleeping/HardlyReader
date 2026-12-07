@@ -10,6 +10,14 @@
    */
   import { placeMenu, type MenuAction, type MenuModel } from "../lib/contextmenu";
 
+  /** An action that destroys a subscription rather than merely reorganising. */
+  const dangerous = (action: MenuAction): boolean =>
+    action.type === "remove-feed" ||
+    action.type === "remove-category" ||
+    action.type === "category-remove-feeds" ||
+    action.type === "confirm-category-unfile" ||
+    action.type === "confirm-category-remove-feeds";
+
   let {
     x,
     y,
@@ -229,7 +237,7 @@
     <div class="separator" role="separator"></div>
     <button
       class="item"
-      class:danger={remove.action.type === "remove-feed"}
+      class:danger={dangerous(remove.action)}
       role="menuitem"
       disabled={remove.disabled || busy}
       onclick={() => onselect(remove.action)}
@@ -242,7 +250,7 @@
       {#each model.confirm as item (item.label)}
         <button
           class="item"
-          class:danger={item.action.type === "remove-feed"}
+          class:danger={dangerous(item.action)}
           role="menuitem"
           disabled={item.disabled || busy}
           onclick={() => onselect(item.action)}
