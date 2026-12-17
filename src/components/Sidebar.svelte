@@ -63,6 +63,12 @@
     }),
   );
 
+  /** Whether the counts strip is on screen — it pays the home indicator when it is. */
+  const statusShown = $derived(
+    !reader.hiddenLocked &&
+      ((strip.hiddenCount !== null && strip.hiddenCount > 0) || strip.pinnedCount > 0),
+  );
+
   /** Something typed: the sidebar shows results instead of the tree. */
   const searching = $derived(search.query.trim() !== "");
 
@@ -1235,7 +1241,7 @@
   }
 </script>
 
-<nav class="sidebar" data-pane="feeds" aria-label="Feeds" style="--feed-indent: {reader.sidebarIndent.px}px">
+<nav class="sidebar" class:status-shown={statusShown} data-pane="feeds" aria-label="Feeds" style="--feed-indent: {reader.sidebarIndent.px}px">
   <!-- One file picker for the whole panel. The footer's Import label and the
        empty library's Import OPML are two labels for this one control — the
        empty block is the only way in on a phone, where the footer's file row is
@@ -2131,7 +2137,7 @@
        a strip with nothing left to say still drew its top hairline — a line under
        the tree that looked like a row that had failed to load. Nothing to say now
        means nothing drawn. -->
-  {#if !reader.hiddenLocked && ((strip.hiddenCount !== null && strip.hiddenCount > 0) || strip.pinnedCount > 0)}
+  {#if statusShown}
   <div class="status" aria-live="polite">
     {#if strip.hiddenCount !== null && strip.hiddenCount > 0}
       <span class="stat">Hidden <b>{strip.hiddenCount}</b></span>
@@ -2881,8 +2887,25 @@
     z-index: 3;
     /* Opaque, because the posts scroll under it: a row with no fill shows the
        list through its own letters. */
-    background: var(--surface);
+    background: var(--surface-solid);
     box-shadow: 0 1px 0 var(--edge-soft);
+  }
+
+  /* The count is a separate button beside a category's title, so it sticks and
+     fills alongside it; otherwise the column shows the posts scrolling under. */
+  :global(html[data-device="phone"]) .group-title.unfolded + .open {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    background: var(--surface-solid);
+    box-shadow: 0 1px 0 var(--edge-soft);
+  }
+
+  /* Selected keeps its wash, made opaque over the solid row. */
+  :global(html[data-device="phone"]) .feed.unfolded.active,
+  :global(html[data-device="phone"]) .group-title.unfolded.active,
+  :global(html[data-device="phone"]) .group-title.active.unfolded + .open {
+    background: color-mix(in srgb, var(--accent) 16%, var(--surface-solid));
   }
 
   .feed {
@@ -3508,6 +3531,13 @@
     /* The column's glass is the pane's (see `app.css`, ".slot.feeds"): a second
        opaque fill here would sit on top of the material and hide it. */
     background: none;
+  }
+
+  /* With no counts strip drawn, the update row is the last thing on the pane,
+     so it clears the home indicator itself. The strip pays that inset when it
+     is on screen. */
+  :global(html[data-device="phone"]) .sidebar:not(.status-shown) .update-feeds {
+    margin-bottom: calc(var(--safe-bottom) + 8px);
   }
 
   :global(html[data-device="phone"]) .add {

@@ -4,6 +4,16 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.48] — 2026-12-17
+
+### Fixed
+
+- **A phone's sticky rows are opaque, and the counts strip stays off the home indicator.**
+  An opened feed or category row, its count cell and the nested post-list header now
+  paint a solid surface instead of letting the posts show through underneath them.
+  The hidden/pinned counts strip accounts for the safe-area inset, and when the strip
+  is absent the update-feeds row clears the inset itself.
+
 ## [0.6.47] — 2026-12-07
 
 ### Added

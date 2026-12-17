@@ -2384,8 +2384,8 @@
     position: sticky;
     top: var(--pinned-row-h, 34px);
     z-index: 2;
-    padding: 2px 0 4px;
-    background: var(--surface);
+    padding: 2px 8px 4px;
+    background: var(--surface-solid);
     /* The row above carries the hairline; a second one here would read as two
        separate bands, which is the shape that was rejected once already. */
     box-shadow: none;
