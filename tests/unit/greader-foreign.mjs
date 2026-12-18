@@ -119,6 +119,9 @@ async function readBody(request) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
+const SPECIAL_LABEL = "Design & Art? #1 50%+/2";
+const SPECIAL_LABEL_STREAM = `user/-/label/${SPECIAL_LABEL}`;
+
 const routes = new Set([
   "/accounts/ClientLogin",
   "/reader/api/0/user-info",
@@ -134,7 +137,7 @@ async function handle(request, response) {
   const url = new URL(request.url, "http://127.0.0.1");
   const path = url.pathname;
   const method = request.method ?? "GET";
-  const entry = { method, path, headerToken: headerToken(request), form: null };
+  const entry = { method, path, url: request.url, headerToken: headerToken(request), form: null };
   log.push(entry);
 
   // `/v1` is the REST API's prefix, and its guard refuses a GReader exchange
@@ -194,6 +197,27 @@ async function handle(request, response) {
   }
   if (path === "/reader/api/0/tag/list") {
     return json(response, 200, { tags: [{ id: "user/-/label/News", type: "folder" }] });
+  }
+
+  // FreshRSS decodes the label from the raw request URL with its own allowed
+  // character class, after `rawurldecode` has already removed any percent
+  // escapes from the path segments. Reproduce both halves so an unencoded `?`,
+  // `#`, `&` or `+` reads as the wrong label here exactly as it does there.
+  if (path.startsWith("/reader/api/0/stream/contents/user/")) {
+    const match =
+      /\/reader\/api\/0\/stream\/contents\/user\/[^/+]\/label\/([A-Za-z0-9'!*()%$_.~+-]+)/.exec(
+        request.url,
+      );
+    if (match !== null) {
+      const label = decodeURIComponent(match[1].replace(/\+/g, " "));
+      if (label === SPECIAL_LABEL) {
+        return json(response, 200, {
+          id: `user/-/label/${label}`,
+          items: items.slice(0, 1),
+        });
+      }
+    }
+    return json(response, 200, []);
   }
 
   // Not implemented, and answered the way a live server answers it: `200 []`,
@@ -324,6 +348,28 @@ check(
   JSON.stringify(counts),
 );
 
+const labelStream = await getStreamContents(transport, session, SPECIAL_LABEL_STREAM);
+const labelCall = log.find((entry) =>
+  entry.path.startsWith("/reader/api/0/stream/contents/user/-/label/"),
+);
+check(
+  "a label with URL punctuation still reads its stream",
+  labelStream.items.length === 1,
+  JSON.stringify(labelStream.id),
+);
+check(
+  "...by sending the label as one encoded path segment",
+  labelCall?.path ===
+    `/reader/api/0/stream/contents/user/-/label/${encodeURIComponent(SPECIAL_LABEL)}`,
+  labelCall?.url,
+);
+check(
+  "...without losing the query parameters",
+  labelCall !== undefined &&
+    new URL(labelCall.url, "http://127.0.0.1").searchParams.get("output") === "json",
+  labelCall?.url,
+);
+
 /* ---------------------------------------------------------------------------
  * Writing — the half a prefix probe can never reach
  * ------------------------------------------------------------------------- */
@@ -357,6 +403,42 @@ check(
   isRead(reread.items[0]) && !isRead({ ...reread.items[0], categories: [] }),
 );
 check("...while its neighbour does not", !isRead(reread.items[1]));
+
+const timings = [];
+const timedTransport = async (url, init = {}) => {
+  if (url.includes("/stream/items/contents") && (init.method ?? "GET") === "POST") {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  return transport(url, init);
+};
+const timedStream = await getStreamContents(timedTransport, session, READING_LIST, {
+  count: 10,
+  timing: (timing) => timings.push(timing),
+});
+check(
+  "a fallback stream reports timing once for the whole read",
+  timings.length === 1,
+  String(timings.length),
+);
+check(
+  "...including the contents POST",
+  (timings[0]?.fetch ?? 0) >= 25,
+  JSON.stringify(timings[0] ?? null),
+);
+check("...without changing the items", timedStream.items.length === 2);
+
+const abort = new AbortController();
+let tokenSignal = null;
+const signalTransport = (url, init = {}) => {
+  if (url.endsWith("/reader/api/0/token")) tokenSignal = init.signal ?? null;
+  return transport(url, init);
+};
+await getStreamContents(signalTransport, session, READING_LIST, { signal: abort.signal });
+check(
+  "the fallback carries the caller's abort signal to the token request",
+  tokenSignal === abort.signal,
+  String(tokenSignal),
+);
 
 /* ---------------------------------------------------------------------------
  * The stub can fail — otherwise none of the above is a test

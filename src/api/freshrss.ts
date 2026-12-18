@@ -596,12 +596,16 @@ async function streamContentsByIds(
 
   // A POST needs the write token on this family of servers: the header is not
   // accepted for a POST at all, which is the same rule `editTag` follows.
-  const writeToken = await getWriteToken(transport, session);
+  const writeToken = await getWriteToken(transport, session, {
+    signal: options.signal,
+    timing: options.timing,
+  });
   const body = new URLSearchParams({ T: writeToken });
   for (const id of refs) {
     body.append("i", id);
   }
 
+  const started = performance.now();
   const response = await transport(
     greaderUrl(session.serverUrl, withQuery("/reader/api/0/stream/items/contents", {}), session.apiPath),
     {
@@ -611,6 +615,7 @@ async function streamContentsByIds(
       signal: options.signal,
     },
   );
+  const arrived = performance.now();
 
   if (response.status === 401) {
     throw new AuthError("Token rejected by server", 401);
@@ -620,6 +625,7 @@ async function streamContentsByIds(
   }
 
   const contents = (await response.json()) as StreamContents;
+  options.timing?.({ fetch: arrived - started, parse: performance.now() - arrived });
   return {
     ...contents,
     id: contents.id ?? streamId,
@@ -628,36 +634,76 @@ async function streamContentsByIds(
   };
 }
 
+/**
+ * The path for one stream's contents.
+ *
+ * A label name is user text and can contain `?`, `#`, `+`, `&`, `%` or a slash.
+ * Interpolated raw, the first two end the path or its query, FreshRSS's own
+ * label regex stops at the rest, and `urldecode` turns a literal `+` into a
+ * space. Encoding only the label name keeps the stream-id structure readable
+ * for other GReader servers while FreshRSS decodes the segment itself.
+ */
+const LABEL_STREAM = /^(user\/[^/]+\/label\/)(.*)$/s;
+
+function streamContentsPath(streamId: string): string {
+  const label = LABEL_STREAM.exec(streamId);
+  if (label === null) return `/reader/api/0/stream/contents/${streamId}`;
+  return `/reader/api/0/stream/contents/${label[1]}${encodeURIComponent(label[2])}`;
+}
+
 export async function getStreamContents(
   transport: Transport,
   session: Session,
   streamId: string,
   options: StreamOptions = {},
 ): Promise<StreamContents> {
-  // Stream ids contain slashes and are not percent-encoded by FreshRSS itself.
-  const path = withQuery(`/reader/api/0/stream/contents/${streamId}`, {
+  const total: RequestTiming = { fetch: 0, parse: 0 };
+  const timing = (part: RequestTiming): void => {
+    total.fetch += part.fetch;
+    total.parse += part.parse;
+  };
+
+  // Stream ids contain slashes and are not percent-encoded by FreshRSS itself;
+  // only the label name needs encoding, because it is user text.
+  const path = withQuery(streamContentsPath(streamId), {
     n: options.count,
     c: options.continuation,
     xt: options.excludeRead ? STATE_READ : undefined,
   });
   const body = await authorizedGet<StreamContents | unknown>(transport, session, path, {
     signal: options.signal,
-    timing: options.timing,
+    timing,
   });
 
   // A server that does not implement the route answers with something that is
   // not a stream — Miniflux answers `[]` — and then the ids-then-items pair is
   // how the same reading list is read.
-  if (isStreamContents(body)) return body;
-  return streamContentsByIds(transport, session, streamId, options);
+  if (isStreamContents(body)) {
+    options.timing?.(total);
+    return body;
+  }
+  const contents = await streamContentsByIds(transport, session, streamId, {
+    ...options,
+    timing,
+  });
+  // One stream load is one measurement, whichever route assembled it.
+  options.timing?.(total);
+  return contents;
 }
 
 /** Read/write actions need a separate short-lived token from `/token`. */
-export async function getWriteToken(transport: Transport, session: Session): Promise<string> {
+export async function getWriteToken(
+  transport: Transport,
+  session: Session,
+  options: { signal?: AbortSignal; timing?: (timing: RequestTiming) => void } = {},
+): Promise<string> {
+  const started = performance.now();
   const response = await transport(greaderUrl(session.serverUrl, "/reader/api/0/token", session.apiPath), {
     method: "GET",
+    signal: options.signal,
     headers: { Authorization: authHeader(session.token) },
   });
+  const arrived = performance.now();
 
   if (response.status === 401) {
     throw new AuthError("Token rejected by server", 401);
@@ -670,6 +716,7 @@ export async function getWriteToken(transport: Transport, session: Session): Pro
   if (token === "") {
     throw new HttpError(response.status, "Server returned an empty write token");
   }
+  options.timing?.({ fetch: arrived - started, parse: performance.now() - arrived });
   return token;
 }
 
