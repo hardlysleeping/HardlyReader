@@ -4,6 +4,18 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.49] — 2026-12-18
+
+### Fixed
+
+- **Category labels with URL punctuation resolve instead of truncating the stream.**
+  A label name containing `?`, `#`, `&`, `+`, `%`, spaces or a slash is now sent as one
+  encoded path segment, so FreshRSS finds the right stream and query parameters survive.
+- **Fallback stream reads account for their whole request chain.**
+  On servers without `stream/contents`, the ids-to-POST fallback reports one aggregate
+  timing covering the contents POST and write-token request, and passes the caller's
+  abort signal through to the token request.
+
 ## [0.6.48] — 2026-12-17
 
 ### Fixed
