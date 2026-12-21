@@ -39,6 +39,7 @@
   } from "../lib/list-view";
   import { near } from "../lib/near-view";
   import { scrollPagination } from "../lib/scroll-pagination";
+  import { CARD_SPRING, cardSpring } from "../lib/card-spring";
   import { canFitWindow, fitCardToWindow, fitWindowTo, screenSize } from "../lib/window-fit";
   import { openExternal } from "../lib/open-external";
   import { isExternalHttp } from "../lib/sanitize";
@@ -911,6 +912,168 @@
     });
   }
 
+  /** How quiet the touch scroll has to be before the card settle begins. */
+  const CARD_SETTLE_QUIET_MS = 80;
+
+  let cardSettleRaf = 0;
+  let cardSettleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function cancelCardSettle(): void {
+    if (cardSettleRaf !== 0) {
+      cancelAnimationFrame(cardSettleRaf);
+      cardSettleRaf = 0;
+    }
+    if (cardSettleTimer !== null) {
+      clearTimeout(cardSettleTimer);
+      cardSettleTimer = null;
+    }
+  }
+
+  function prefersReducedMotion(): boolean {
+    return (
+      typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function coarsePointer(): boolean {
+    return typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
+  }
+
+  /**
+   * Finish a thumb's scroll on the card that fits.
+   *
+   * Native touch snap landed on the centre with the browser's own curve, which
+   * read as a hard pull back to the middle. The coarse-pointer stylesheet turns
+   * snap off for finger scrolling; this puts the nearest card that fits the pane
+   * in the middle over an underdamped spring instead — quick, leaving from rest,
+   * with a small overshoot and settle. A card taller than the pane keeps its
+   * free scroll, exactly as it did when snap was dropped for a tall card.
+   */
+  function settleTouchCard(): void {
+    const el = scrollPort();
+    if (el === null || view !== "cards") return;
+    const card = currentCard();
+    if (card === null || !cardFits(card)) {
+      syncSnap();
+      return;
+    }
+    const port = el.getBoundingClientRect();
+    const box = card.getBoundingClientRect();
+    const place = box.top - port.top + el.scrollTop;
+    const max = Math.max(0, el.scrollHeight - el.clientHeight);
+    const target = Math.min(
+      max,
+      Math.max(0, place - (el.clientHeight - box.height) / 2),
+    );
+    const from = el.scrollTop;
+    const distance = target - from;
+    if (Math.abs(distance) < 1 || prefersReducedMotion()) {
+      el.scrollTop = target;
+      syncSnap();
+      return;
+    }
+    const started = performance.now();
+    const spec = CARD_SPRING;
+    const step = (now: number): void => {
+      const elapsed = now - started;
+      if (elapsed >= spec.maxMs) {
+        el.scrollTop = target;
+        cardSettleRaf = 0;
+        syncSnap();
+        return;
+      }
+      const next = Math.min(
+        max,
+        Math.max(0, from + distance * cardSpring(elapsed, spec)),
+      );
+      el.scrollTop = next;
+      cardSettleRaf = requestAnimationFrame(step);
+    };
+    cardSettleRaf = requestAnimationFrame(step);
+  }
+
+  /**
+   * The finger's scroll, then the spring settle once momentum has stopped.
+   *
+   * Touch scrolling stays the platform's own compositor pan; this only listens
+   * for the gesture ending and for the scroll events momentum keeps sending,
+   * and starts the settle after they go quiet. A new touch, wheel or placement
+   * cancels it, so the reader always owns the column while their hand is on it.
+   */
+  function cardTouch(el: HTMLElement) {
+    let port: HTMLElement | null = null;
+    let touching = false;
+    let moved = false;
+    let startTop = 0;
+    let lastY = 0;
+
+    const armSettle = (): void => {
+      if (cardSettleTimer !== null) clearTimeout(cardSettleTimer);
+      cardSettleTimer = setTimeout(() => {
+        cardSettleTimer = null;
+        settleTouchCard();
+      }, CARD_SETTLE_QUIET_MS);
+    };
+
+    const onPortScroll = (): void => {
+      if (cardSettleRaf !== 0) return;
+      if (touching) {
+        moved = true;
+        return;
+      }
+      if (cardSettleTimer !== null) armSettle();
+    };
+
+    const bindPort = (): void => {
+      const next = scrollPort();
+      if (next === port) return;
+      if (port !== null) port.removeEventListener("scroll", onPortScroll);
+      port = next;
+      if (port !== null) port.addEventListener("scroll", onPortScroll, { passive: true });
+    };
+
+    const onTouchStart = (event: TouchEvent): void => {
+      if (!coarsePointer() || view !== "cards") return;
+      cancelCardSettle();
+      bindPort();
+      touching = true;
+      moved = false;
+      startTop = port?.scrollTop ?? 0;
+      lastY = event.touches[0]?.clientY ?? 0;
+    };
+
+    const onTouchMove = (event: TouchEvent): void => {
+      if (!touching) return;
+      const y = event.touches[0]?.clientY ?? lastY;
+      if (Math.abs(y - lastY) > 2) moved = true;
+      lastY = y;
+      if (port !== null && Math.abs(port.scrollTop - startTop) > 1) moved = true;
+    };
+
+    const onTouchEnd = (): void => {
+      if (!touching) return;
+      touching = false;
+      if (port !== null && Math.abs(port.scrollTop - startTop) > 1) moved = true;
+      if (moved) armSettle();
+    };
+
+    bindPort();
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+    return {
+      destroy() {
+        cancelCardSettle();
+        if (port !== null) port.removeEventListener("scroll", onPortScroll);
+        el.removeEventListener("touchstart", onTouchStart);
+        el.removeEventListener("touchmove", onTouchMove);
+        el.removeEventListener("touchend", onTouchEnd);
+        el.removeEventListener("touchcancel", onTouchEnd);
+      },
+    };
+  }
+
   /** The list offset being put back, until the rows are tall enough to reach it. */
   let resumeAt = $state<number | null>(null);
 
@@ -1020,6 +1183,7 @@
     void view;
     void store.items.length;
     if (view !== "cards") {
+      cancelCardSettle();
       tallCard = false;
       heldId = null;
       return;
@@ -1059,6 +1223,7 @@
    * to the top instead and read by scrolling it.
    */
   function centreCard(card: HTMLElement): void {
+    cancelCardSettle();
     const el = scrollPort();
     if (!el) return;
     const port = el.getBoundingClientRect();
@@ -1257,6 +1422,7 @@
 
   function onListWheel(event: WheelEvent): void {
     columnTouched = true;
+    cancelCardSettle();
     const el = scrollPort();
     if (view !== "cards" || !reading.advanceOnScroll || !el || event.deltaY === 0) {
       resetListPull();
@@ -1757,6 +1923,7 @@
     class:flush-thumb={view === "regular" && reading.flushThumb}
     style={`--row-turn: ${rowTurn}px; --turn-tl: ${corners.tl}; --turn-tr: ${corners.tr}; --turn-br: ${corners.br}; --turn-bl: ${corners.bl}; --grid-template: ${gridTemplate(reading.gridColumns)}; --card-window: ${(CARD_WINDOW.auto * reading.thumbScale).toFixed(3)}`}
     use:cardWheel
+    use:cardTouch
     use:nextPageOnScroll
     use:cardResize
     use:pullDown={{
@@ -3453,12 +3620,11 @@
        unchanged — the wheel, the pull and the keys all still work — only the
        drawn bar goes. */
     scrollbar-width: none;
-    /* A finger has no wheel. The wheel steps one card and centres it, so the
-       column lands with the next card's top edge just in view; a flick has no
-       such thing and stopped wherever momentum died, usually with two cards
-       half-shown. Proximity rather than mandatory: a comic taller than the pane
-       still has to be scrolled through by hand, and a mandatory snap would keep
-       dragging it back to its own middle. */
+    /* The native snap is the fine-pointer fallback; a finger turns it off in
+       the coarse-pointer block below and lets the app's spring do the settle.
+       Proximity rather than mandatory: a comic taller than the pane still has
+       to be scrolled through by hand, and a mandatory snap would keep dragging
+       it back to its own middle. */
     scroll-snap-type: y proximity;
     /* The cards' edges fade into the pane instead of being cut off by it: the
        sliver of the card above and below reads as more of the stream rather than
@@ -3561,17 +3727,13 @@
     scroll-snap-type: none;
   }
 
-  /* A finger has no pull to measure, so the sleight of hand the wheel gets from
-     the settle window does not exist: one flick used to carry three or four
-     cards and the snap then picked whichever it happened to stop near. Stopping
-     the fling at every snap point gives the thumb the same promise the wheel
-     makes — one push, one card — without touching a slow deliberate drag, which
-     still scrolls the column. Measured on real strips in a 390×740 phone
-     viewport: a 300px flick went from three cards to one, and a 140px push no
-     longer left the card at all. */
+  /* A finger's landing is the app's own spring (`settleTouchCard`), not the
+     scroll-snap engine's pull to the middle: leaving native snapping on would
+     make the two fight over the same release. A tall card still keeps its free
+     scroll because `settleTouchCard` leaves it alone. */
   @media (pointer: coarse) {
-    .cards .row {
-      scroll-snap-stop: always;
+    .cards {
+      scroll-snap-type: none;
     }
   }
 

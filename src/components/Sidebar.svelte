@@ -262,6 +262,7 @@
     // replaced by the tree; leaving it unfolded would show a feed the reader
     // never chose in a list they did not ask for.
     if (expandedFeed !== null) reader.setExpandedFeed(null);
+    treeBeforeUnfold = null;
   }
 
   /**
@@ -289,6 +290,7 @@
       await collapseInline();
       return;
     }
+    rememberTreePlace();
     reader.setExpandedFeed(feed.id);
     await reader.openStream(feed.id, feed.title);
     await tick();
@@ -322,7 +324,10 @@
    */
   async function openHitPost(feed: Subscription, post: PostHit): Promise<void> {
     if (buzz.active) buzz.close();
-    if (inlinePosts) reader.setExpandedFeed(feed.id);
+    if (inlinePosts) {
+      if (expandedFeed !== feed.id) rememberTreePlace();
+      reader.setExpandedFeed(feed.id);
+    }
     await focused.openStream(feed.id, feed.title);
     await tick();
     const item = focused.items.find((entry) => entry.id === post.id);
@@ -551,9 +556,10 @@
       return;
     }
     if (expandedFeed === feed.id) {
-      reader.setExpandedFeed(null);
+      await collapseInline();
       return;
     }
+    rememberTreePlace();
     reader.setExpandedFeed(feed.id);
     await reader.openStream(feed.id, feed.title);
     await tick();
@@ -718,9 +724,10 @@
       return;
     }
     if (expandedFeed === streamId) {
-      reader.setExpandedFeed(null);
+      await collapseInline();
       return;
     }
+    rememberTreePlace();
     reader.setExpandedFeed(streamId);
     await reader.openStream(streamId, title);
     await tick();
@@ -733,12 +740,13 @@
       return;
     }
     if (expandedFeed === feed.id) {
-      reader.setExpandedFeed(null);
+      await collapseInline();
       return;
     }
     // Same rule as `open`: a feed tap asks for that feed, so Buzz — which owns
     // the posts pane while it is open — gets out of the way first.
     if (buzz.active) buzz.close();
+    rememberTreePlace();
     reader.setExpandedFeed(feed.id);
     await reader.openStream(feed.id, feed.title);
     await tick();
@@ -787,6 +795,7 @@
       await collapseInline();
       return;
     }
+    rememberTreePlace();
     reader.setExpandedFeed(category.id);
     await reader.openStream(category.id, category.label);
     await tick();
@@ -805,6 +814,20 @@
     const row = tree.querySelector(".row.feed.unfolded, .row.group-title.unfolded");
     pinnedRowHeight = row instanceof HTMLElement ? row.offsetHeight : 0;
   });
+
+  /**
+   * The scroll of the tree before a row unfolded its posts over it.
+   *
+   * `null` leaves the collapse's row-anchored fallback in charge when no open
+   * press was seen — for instance a list opened from a search result.
+   */
+  let treeBeforeUnfold: number | null = null;
+
+  function rememberTreePlace(): void {
+    if (inlinePosts && feedTree !== null && treeBeforeUnfold === null) {
+      treeBeforeUnfold = feedTree.scrollTop;
+    }
+  }
 
   function pinFeed(id: string): void {
     if (feedTree === null) return;
@@ -837,7 +860,13 @@
     const id = expandedFeed;
     reader.setExpandedFeed(null);
     await tick();
+    const saved = treeBeforeUnfold;
+    treeBeforeUnfold = null;
     if (id === null || feedTree === null) return;
+    if (saved !== null) {
+      feedTree.scrollTo({ top: Math.max(0, saved) });
+      return;
+    }
     const row = unfoldedRow(id);
     if (row === null) return;
     const offset =
