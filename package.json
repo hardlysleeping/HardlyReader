@@ -1,7 +1,7 @@
 {
   "name": "hardlyreader",
   "private": true,
-  "version": "0.6.49",
+  "version": "0.6.50",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "scripts": {

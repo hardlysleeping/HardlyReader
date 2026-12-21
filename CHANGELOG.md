@@ -4,6 +4,13 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.50] — 2026-12-20
+
+### Fixed
+
+- **Cards settle smoothly after a touch scroll.** The nearest card that fits the pane lands with a quick, elastic spring instead of an abrupt native snap; tall cards remain freely scrollable.
+- **Collapsing a feed in one-pane mode returns to the prior place in the feed tree.**
+
 ## [0.6.49] — 2026-12-18
 
 ### Fixed
