@@ -40,13 +40,26 @@ equal(GESTURE_DEFAULTS.paneSwipe, true, "the pane swipe is on, because it always
 equal(GESTURE_DEFAULTS.pull, "check", "a pull still checks for new posts");
 equal(GESTURE_DEFAULTS.dragScroll, true, "drag-to-scroll is on");
 equal(GESTURE_DEFAULTS.longPressMs, 500, "a long press is still half a second");
+equal(GESTURE_DEFAULTS.keepPostListOpen, false, "choosing a post still puts the post list back up");
 equal(LONG_PRESS_CHOICES, [300, 400, 500], "three press lengths are offered");
 equal(PULL_ACTIONS, ["check", "off"], "the pull has two answers");
 
 // --- a record that says something valid is read back
 equal(
-  parseGestures({ paneSwipe: false, pull: "off", dragScroll: false, longPressMs: 300 }),
-  { paneSwipe: false, pull: "off", dragScroll: false, longPressMs: 300 },
+  parseGestures({
+    paneSwipe: false,
+    pull: "off",
+    dragScroll: false,
+    keepPostListOpen: true,
+    longPressMs: 300,
+  }),
+  {
+    paneSwipe: false,
+    pull: "off",
+    dragScroll: false,
+    longPressMs: 300,
+    keepPostListOpen: true,
+  },
   "a whole record survives",
 );
 
@@ -63,10 +76,21 @@ equal(
 equal(parseGestures({ pull: "refresh" }).pull, "check", "an unknown pull answer is the default");
 equal(parseGestures({ longPressMs: 250 }).longPressMs, 500, "a press length nobody offers is the default");
 equal(parseGestures({ longPressMs: "500" }).longPressMs, 500, "a stringified number is not a number");
+equal(
+  parseGestures({ keepPostListOpen: "yes" }).keepPostListOpen,
+  false,
+  "a non-boolean drawer preference falls back to closing on a post",
+);
 const mixed = parseGestures({ paneSwipe: false, longPressMs: 1200 });
 equal(
   mixed,
-  { paneSwipe: false, pull: "check", dragScroll: true, longPressMs: 500 },
+  {
+    paneSwipe: false,
+    pull: "check",
+    dragScroll: true,
+    longPressMs: 500,
+    keepPostListOpen: false,
+  },
   "one bad row does not undo the good ones, and a corrupt record does not turn things back on",
 );
 
@@ -100,6 +124,7 @@ check("the panel writes through the store", /chrome\.setGesture\(/.test(panel));
 check("the panel hides the phone rows off a phone", /layout\.device === "phone"/.test(panel));
 check("drag-to-scroll is a row", /"dragScroll"/.test(panel));
 check("the pane swipe is a row", /"paneSwipe"/.test(panel));
+check("the post list drawer is a row", /"keepPostListOpen"/.test(panel));
 
 const stack = read("src/components/MobilePaneStack.svelte");
 check(

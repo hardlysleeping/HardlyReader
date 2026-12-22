@@ -86,6 +86,24 @@
       ? "The list does not answer a pull at its top at all — nothing is listening."
       : "At the top of a list, pull down and let go to fetch the newest posts."}
   </p>
+
+  <div class="row">
+    <span class="key">Keep post list open</span>
+    <button
+      class="switch"
+      aria-pressed={chrome.gestures.keepPostListOpen}
+      onclick={() =>
+        chrome.setGesture("keepPostListOpen", !chrome.gestures.keepPostListOpen)}
+      title="Leave the pulled-down post list in front after choosing a post"
+    >
+      {chrome.gestures.keepPostListOpen ? "On" : "Off"}
+    </button>
+  </div>
+  <p class="hint">
+    {chrome.gestures.keepPostListOpen
+      ? "Choosing a post leaves the post list pulled down; close it with the tab, the page or Escape."
+      : "Choosing a post puts the post list back up."}
+  </p>
 {/if}
 
 <div class="row">

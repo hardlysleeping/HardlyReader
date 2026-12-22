@@ -305,6 +305,28 @@
     feedsName = done.name;
     feedsNote = done.note;
   }
+
+  /**
+   * Updating every feed in the window, and what the control says meanwhile.
+   *
+   * `refreshAll` fetches the other accounts and then the one being read, so
+   * this is the whole library rather than the account in front — the header's
+   * sync mark is the narrower one, and this is the control that means "check
+   * everything". Both states are drawn from the reader: there is no local flag
+   * to fall out of step with a pass that was started elsewhere (a launch sync,
+   * a resume) or with one that ended in a failure.
+   */
+  const updatingFeeds = $derived(reader.refreshingEveryAccount || reader.sync.active);
+  const updateText = $derived(
+    reader.sync.active && reader.sync.total > 0
+      ? `Updating ${reader.sync.done}/${reader.sync.total}…`
+      : updatingFeeds
+        ? "Updating…"
+        : "Update feeds",
+  );
+  const updateLabel = $derived(
+    updatingFeeds ? "Checking every feed for new posts" : "Check every feed for new posts",
+  );
 </script>
 
 {#if open}
@@ -330,6 +352,33 @@
         </svg>
       </button>
     </header>
+
+    <!-- Updating every feed lives at the top of Settings, a word rather than a
+         glyph: the sync mark in the title bar is a small target with no word on
+         it, and the sidebar footer is where a thumb reaching for the first feed
+         could land on it. It sits outside the scrolling sections so it is at the
+         top whenever the sheet is open. Not drawn for an empty library: there is
+         nothing to update. -->
+    {#if reader.subscriptions.length > 0}
+      <div class="top-action">
+        <button
+          class="update-feeds"
+          class:busy={updatingFeeds}
+          disabled={updatingFeeds}
+          onclick={() => void reader.refreshAll("manual")}
+          aria-label={updateLabel}
+          title={updateLabel}
+        >
+          <svg class="upd" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20.5 12a8.5 8.5 0 0 1-14.8 5.7" />
+            <path d="M3.5 12a8.5 8.5 0 0 1 14.8-5.7" />
+            <path d="M18.3 2.9v3.8h-3.8" />
+            <path d="M5.7 21.1v-3.8h3.8" />
+          </svg>
+          <span>{updateText}</span>
+        </button>
+      </div>
+    {/if}
 
     <div class="body">
       {#each sections as section (section.id)}
@@ -584,6 +633,82 @@
   .close:focus-visible {
     outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
     outline-offset: 1px;
+  }
+
+  /* The update row: full width, under the heading and above the sections. It is
+     a fetch, not a change to the list, so it takes the sync colour and a plain
+     border rather than the accent of a primary action. */
+  .top-action {
+    flex: 0 0 auto;
+    padding: 8px 14px 6px;
+    border-bottom: 1px solid var(--border-soft);
+  }
+
+  .update-feeds {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    min-height: 36px;
+    padding: 7px 9px;
+    border: 1px solid color-mix(in srgb, var(--tone-sync) 26%, var(--border));
+    border-radius: 7px;
+    background: none;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .update-feeds:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--tone-sync) 10%, transparent);
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--tone-sync) 55%, transparent);
+  }
+
+  .update-feeds:focus-visible {
+    outline: 2px solid var(--tone-sync);
+    outline-offset: 1px;
+  }
+
+  .update-feeds:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+
+  .update-feeds:disabled {
+    cursor: default;
+    color: var(--tone-sync);
+  }
+
+  .update-feeds .upd {
+    flex: 0 0 auto;
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* The same turn the header's mark makes, so "working" reads the same in both
+     places — and it stops when the pass has its answer, which is when the count
+     in the label does too. */
+  .update-feeds.busy .upd {
+    animation: update-turn 1.1s linear infinite;
+  }
+
+  @keyframes update-turn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .update-feeds.busy .upd {
+      animation: none;
+    }
   }
 
   /* The sheet's own scroll: the heading stays put and the sections move under

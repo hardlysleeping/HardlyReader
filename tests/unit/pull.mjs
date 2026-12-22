@@ -92,9 +92,33 @@ check(
   "it only starts at the top",
   // "The top" is the scroller's, not the node's: a feed unfolded in the tree is
   // sized by its posts and the tree scrolls, so `node.scrollTop` was 0 for ever
-  // and the gesture armed at the bottom of a long feed.
+  // and the gesture armed at the bottom of a long feed. A node inside a shared
+  // scroller can also name its own top (`atTop`), which is what the unfolded
+  // feed's pinned row is.
   /function scrollerFor/.test(pull) &&
-    /if \(!atBeginning\(node, scrollerFor\(node\)\)\) \{\s*tracking = false;\s*return;\s*\}/.test(pull),
+    /const atTop = \(\): boolean =>\s*opts\.atTop !== undefined \? opts\.atTop\(\) : atBeginning\(node, scrollerFor\(node\)\)/.test(
+      pull,
+    ) &&
+    /if \(!atTop\(\)\) \{\s*tracking = false;\s*return;\s*\}/.test(pull),
+);
+check(
+  "an unfolded feed's row is the tree's floor on a phone",
+  /function clampInlineScroll/.test(sidebar) &&
+    /onscroll=\{clampInlineScroll\}/.test(sidebar) &&
+    /if \(!inlinePosts \|\| layout\.device !== "phone" \|\| expandedFeed === null \|\| feedTree === null\) return;/.test(
+      sidebar,
+    ) &&
+    /pinnedAt = Math\.min\(top, max\);/.test(sidebar),
+);
+check(
+  "the tree's pull starts at the unfolded feed's pinned row",
+  /atTop: \(\) =>\s*inlinePosts && expandedFeed !== null\s*\? feedTree !== null && feedTree\.scrollTop <= pinnedAt \+ 1/.test(
+    sidebar,
+  ),
+);
+check(
+  "a nested list leaves the pull to the tree instead of stacking a second one",
+  /active: \(\) => chrome\.gestures\.pull !== "off" && !nested/.test(articleList),
 );
 check("it leaves sideways drags alone", /Math\.abs\(dx\) > Math\.abs\(dy\)/.test(pull));
 check("it stops the browser's own overscroll", /event\.preventDefault\(\)/.test(pull));

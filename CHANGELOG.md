@@ -4,6 +4,19 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.51] — 2026-12-21
+
+### Changed
+
+- **Update feeds moved to the top of Settings.** The whole-library refresh is a labelled row above the scrolling sections instead of a full-width row at the bottom of the sidebar.
+- **The one-pane post list can be pulled out to any height.** Letting go keeps the sheet where it was released (below a sliver it collapses; a quick flick still opens or closes), and closing resets it to the default height.
+- **Optional: keep the post list open after choosing a post.** Settings → Gestures → "Keep post list open" leaves the list down until the tab, scrim, or Escape closes it; the default stays today's behaviour of closing on selection.
+
+### Fixed
+
+- **An unfolded feed no longer scrolls above its own row on a phone**, so pull-to-refresh arms at the feed's place in the tree rather than at the top of a scrolled-away list.
+- **The phone article toolbar keeps every control on one row** instead of overflowing sideways.
+
 ## [0.6.50] — 2026-12-20
 
 ### Fixed

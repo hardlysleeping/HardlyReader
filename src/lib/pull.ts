@@ -69,6 +69,12 @@ export interface PullOptions {
    * handler the platform runs.
    */
   active?: () => boolean;
+  /**
+   * What counts as the top, when the node shares its scroller with content
+   * above it. A feed unfolded in the phone tree sits at `pinnedAt` rather than
+   * at scroll 0, so the tree's own pull asks this instead of the default.
+   */
+  atTop?: () => boolean;
 }
 
 /**
@@ -173,11 +179,14 @@ export function pullDown(node: HTMLElement, options: PullOptions) {
     node.addEventListener("transitionend", done);
   }
 
+  const atTop = (): boolean =>
+    opts.atTop !== undefined ? opts.atTop() : atBeginning(node, scrollerFor(node));
+
   function onStart(event: TouchEvent) {
     if (event.touches.length !== 1) return;
     if (opts.enabled !== undefined && !opts.enabled()) return;
     // Only from the top: a pull in the middle of the content is a scroll.
-    if (!atBeginning(node, scrollerFor(node))) {
+    if (!atTop()) {
       tracking = false;
       return;
     }
@@ -200,7 +209,7 @@ export function pullDown(node: HTMLElement, options: PullOptions) {
       if (pull !== 0) settle();
       return;
     }
-    if (!atBeginning(node, scrollerFor(node))) {
+    if (!atTop()) {
       tracking = false;
       settle();
       return;

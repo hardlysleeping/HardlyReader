@@ -267,8 +267,10 @@ check(
     !/\.slot\.article \.grab/.test(main),
 );
 check(
-  "choosing a post puts it back up: choosing is the end of browsing",
-  /<ArticleList onOpen=\{\(\) => \(pulled = false\)\} \/>/.test(main),
+  "choosing a post puts the list back up unless the reader keeps it open",
+  /<ArticleList\s+onOpen=\{\(\) => \{\s*if \(!chrome\.gestures\.keepPostListOpen\) pulled = false;\s*\}\}\s*\/>/.test(
+    main,
+  ),
 );
 check(
   "and back, and escape, put it up before they leave the article",
@@ -309,9 +311,17 @@ check(
     /if \(Math\.abs\(event\.clientY - dragFromY\) > 4\) dragMoved = true;/.test(main),
 );
 check(
-  "and letting go is nearest half, unless it was thrown",
+  "and letting go keeps the height it was released at, unless thrown shut or left a sliver",
   /const thrown = Math\.abs\(dragSpeed\) > 0\.5 \? dragSpeed > 0 : null;/.test(main) &&
-    /pulled = thrown === null \? height > dragMaxH \* 0\.42 : thrown;/.test(main),
+    /const DRAWER_MIN_H = 48;/.test(main) &&
+    /const open = thrown === false \? false : height > DRAWER_MIN_H;/.test(main) &&
+    /pulled = open;\s*sheetH = open \? height : null;/.test(main),
+);
+check(
+  "the chosen height is drawn as --sheet-h, and closes reset it to the default",
+  /let sheetH = \$state<number \| null>\(null\);/.test(main) &&
+    /style:--sheet-h=\{sheetH === null \? null : `\$\{sheetH\}px`\}/.test(main) &&
+    /else if \(!pulled && !dragging\) \{[\s\S]{0,160}?sheetH = null;/.test(main),
 );
 check(
   "the height goes back to the stylesheet after the release, so it slides",
@@ -320,7 +330,9 @@ check(
 check(
   "and the drag is view state: nothing about it is stored",
   !/dragH/.test(layout) &&
-    !/dragH/.test(readFileSync(join(root, "src/state/reading.svelte.ts"), "utf8")),
+    !/sheetH/.test(layout) &&
+    !/dragH/.test(readFileSync(join(root, "src/state/reading.svelte.ts"), "utf8")) &&
+    !/sheetH/.test(readFileSync(join(root, "src/state/reading.svelte.ts"), "utf8")),
 );
 check(
   "and a tuck left over from three panes is dropped with the mode that owned it",

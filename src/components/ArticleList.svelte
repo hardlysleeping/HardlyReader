@@ -1930,8 +1930,10 @@
       label: pullWords.label,
       readyLabel: pullWords.ready,
       enabled: () => !store.loadingList,
-      // Off is not "ignore it": the listener is not installed at all.
-      active: () => chrome.gestures.pull !== "off",
+      // Off is not "ignore it": the listener is not installed at all. A nested
+      // list lives inside the sidebar's own scroller, so the tree's pull owns
+      // the gesture there — two listeners on one touch double the transform.
+      active: () => chrome.gestures.pull !== "off" && !nested,
       onPull: () => void store.reloadStream({ force: true }),
     }}
   >

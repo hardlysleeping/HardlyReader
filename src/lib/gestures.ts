@@ -45,6 +45,8 @@ export interface GesturePrefs {
   dragScroll: boolean;
   /** The hold that opens a row's menu, in milliseconds. */
   longPressMs: LongPressMs;
+  /** Whether choosing a post leaves the one-pane post list drawer pulled down. */
+  keepPostListOpen: boolean;
 }
 
 /**
@@ -59,6 +61,7 @@ export const GESTURE_DEFAULTS: GesturePrefs = {
   pull: "check",
   dragScroll: true,
   longPressMs: 500,
+  keepPostListOpen: false,
 };
 
 export function isPullAction(value: unknown): value is PullAction {
@@ -88,6 +91,10 @@ export function parseGestures(raw: unknown): GesturePrefs {
     longPressMs: isLongPressMs(saved.longPressMs)
       ? saved.longPressMs
       : GESTURE_DEFAULTS.longPressMs,
+    keepPostListOpen:
+      typeof saved.keepPostListOpen === "boolean"
+        ? saved.keepPostListOpen
+        : GESTURE_DEFAULTS.keepPostListOpen,
   };
 }
 

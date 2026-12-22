@@ -1746,18 +1746,35 @@
     color: var(--text);
   }
 
-  /* A phone presses these with a thumb. The row's 28px marks were smaller than
-     every other control on the screen — the article's own bar is the only place
-     a phone has eleven of them in a line, and the row is 40px tall, so 34 fits
-     without raising the bar. The star keeps its own larger glyph; only the
-     letter-sized marks grow, so ★ does not shrink to match them. */
-  :global(html[data-device="phone"]) .toolbar.bottom .icon {
-    min-width: 34px;
-    height: 34px;
+  /* A phone keeps the whole row of controls in one line, top or bottom: no
+     sideways scroll and nothing dropped. Each button shares the width instead
+     of claiming a 34px minimum, so even the fullest bar — back, previous/next,
+     pictures, flow, auto-read, star, read, extract, original, lock and the
+     flip — fits 390px and narrower. The spacer goes so every control gets its
+     equal share; the height stays a thumb's 34px. */
+  :global(html[data-device="phone"]) .toolbar {
+    gap: 1px;
+    padding: 0 4px;
+    overflow-x: hidden;
   }
 
-  :global(html[data-device="phone"]) .toolbar.bottom .icon:not(.star) {
+  :global(html[data-device="phone"]) .toolbar .spacer {
+    display: none;
+  }
+
+  :global(html[data-device="phone"]) .toolbar .icon {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 34px;
+    padding: 0 2px;
+  }
+
+  :global(html[data-device="phone"]) .toolbar .icon:not(.star) {
     font-size: 15px;
+  }
+
+  :global(html[data-device="phone"]) .toolbar .icon.star {
+    font-size: 17px;
   }
 
   /* The star is the one mark in this row drawn smaller than its own box: ★ at

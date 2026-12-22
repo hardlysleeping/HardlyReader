@@ -457,28 +457,6 @@
   const startsHere = $derived(emptyLibrary && !adding);
 
   /**
-   * Updating every feed in the window, and what the control says meanwhile.
-   *
-   * `refreshAll` fetches the other accounts and then the one being read, so
-   * this is the whole library rather than the account in front — the header's
-   * sync mark is the narrower one, and this is the control that means "check
-   * everything". Both states are drawn from the reader: there is no local flag
-   * to fall out of step with a pass that was started elsewhere (a launch sync,
-   * a resume) or with one that ended in a failure.
-   */
-  const updatingFeeds = $derived(reader.refreshingEveryAccount || reader.sync.active);
-  const updateText = $derived(
-    reader.sync.active && reader.sync.total > 0
-      ? `Updating ${reader.sync.done}/${reader.sync.total}…`
-      : updatingFeeds
-        ? "Updating…"
-        : "Update feeds",
-  );
-  const updateLabel = $derived(
-    updatingFeeds ? "Checking every feed for new posts" : "Check every feed for new posts",
-  );
-
-  /**
    * Image URLs that failed to load. A dead icon falls back to the letter tile
    * instead of leaving a broken-image gap in the list, and the failure is
    * remembered against the URL, so a feed whose icon changes is tried again.
@@ -809,6 +787,7 @@
     const tree = feedTree;
     if (open === null || tree === null) {
       pinnedRowHeight = 0;
+      if (open === null) pinnedAt = 0;
       return;
     }
     const row = tree.querySelector(".row.feed.unfolded, .row.group-title.unfolded");
@@ -847,7 +826,32 @@
     const offset =
       row.getBoundingClientRect().top - feedTree.getBoundingClientRect().top + feedTree.scrollTop;
     if (stuck) row.style.position = "";
-    feedTree.scrollTo({ top: Math.max(0, offset) });
+    const top = Math.max(0, offset);
+    const max = Math.max(0, feedTree.scrollHeight - feedTree.clientHeight);
+    pinnedAt = Math.min(top, max);
+    feedTree.scrollTo({ top: pinnedAt });
+  }
+
+  /**
+   * A phone viewing an unfolded feed may scroll down through its posts and the
+   * tree below, but never above its pinned row: pulling the tree back past that
+   * row is how the reader ended up outside the feed they were in. The row is
+   * sticky, so while it is stuck its rect says nothing; the moment a scroll-up
+   * unsticks it, its distance from the top is exactly how far past the floor
+   * the tree went, and that is put back. Collapsing is the row's own press.
+   */
+  function clampInlineScroll(): void {
+    if (!inlinePosts || layout.device !== "phone" || expandedFeed === null || feedTree === null) return;
+    const row = unfoldedRow(expandedFeed);
+    if (row === null) return;
+    const past = row.getBoundingClientRect().top - feedTree.getBoundingClientRect().top;
+    if (past <= 1) return;
+    const max = Math.max(0, feedTree.scrollHeight - feedTree.clientHeight);
+    const floor = Math.min(feedTree.scrollTop + past, max);
+    if (floor > feedTree.scrollTop + 0.5) {
+      feedTree.scrollTop = floor;
+      pinnedAt = floor;
+    }
   }
 
   /**
@@ -860,6 +864,7 @@
     const id = expandedFeed;
     reader.setExpandedFeed(null);
     await tick();
+    pinnedAt = 0;
     const saved = treeBeforeUnfold;
     treeBeforeUnfold = null;
     if (id === null || feedTree === null) return;
@@ -1116,6 +1121,12 @@
    * stylesheet carries for the frame between the row appearing and this landing.
    */
   let pinnedRowHeight = $state(0);
+  /**
+   * The tree scroll at which the unfolded row sits at the top of the phone's
+   * tree. Below this the reader would be scrolling above a feed they are in,
+   * which the clamp refuses; at it, the tree's pull is at its beginning.
+   */
+  let pinnedAt = $state(0);
   let starredRow = $state<HTMLButtonElement | null>(null);
   const feedLines = $derived(parseFeedUrls(feedUrl).length);
 
@@ -1408,10 +1419,19 @@
     bind:this={feedTree}
     style:--feed-row-h={`${feedRowHeight}px`}
     style:--pinned-row-h={`${pinnedRowHeight}px`}
+    onscroll={clampInlineScroll}
     use:pullDown={{
       label: "Pull down to check for new posts",
       readyLabel: "Release to check for new posts",
       enabled: () => !reader.loadingList && !reader.sync.active,
+      // Off removes the listener, as it does on every other pullable surface.
+      active: () => chrome.gestures.pull !== "off",
+      // An unfolded feed sits at its pinned row, not at scroll 0 — on a phone
+      // that is also the floor the tree's scroll is held to above.
+      atTop: () =>
+        inlinePosts && expandedFeed !== null
+          ? feedTree !== null && feedTree.scrollTop <= pinnedAt + 1
+          : feedTree !== null && feedTree.scrollTop <= 0,
       onPull: pullRefresh,
     }}
   >
@@ -2018,33 +2038,6 @@
   </div>
 
 
-
-  <!-- Updating, where the other whole-library actions live: a word, not a
-       glyph. The sync mark in the title bar is a small target with no word on
-       it; this says what it does, and it is a row of its own outside the
-       scrolling list, so a thumb reaching for the first feed cannot land on it.
-       It updates every feed of every account in the window (the header's mark
-       updates the one being read), and it is disabled while a pass is running,
-       with the count as its own answer. Not drawn for an empty library: there
-       is nothing to update, and the block below is the only thing to read. -->
-  {#if !emptyLibrary}
-    <button
-      class="update-feeds"
-      class:busy={updatingFeeds}
-      disabled={updatingFeeds}
-      onclick={() => void reader.refreshAll("manual")}
-      aria-label={updateLabel}
-      title={updateLabel}
-    >
-      <svg class="upd" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20.5 12a8.5 8.5 0 0 1-14.8 5.7" />
-        <path d="M3.5 12a8.5 8.5 0 0 1 14.8-5.7" />
-        <path d="M18.3 2.9v3.8h-3.8" />
-        <path d="M5.7 21.1v-3.8h3.8" />
-      </svg>
-      <span>{updateText}</span>
-    </button>
-  {/if}
 
   <!-- The footer, unless the empty library is introducing itself above: that
        block carries the same two ways in, so drawing both would be the panel
@@ -3442,80 +3435,6 @@
     color: var(--text-dim);
   }
 
-  /* Compact, because it is furniture: two rows and a file name, no scroll, and
-     every pixel it takes comes straight out of the tree. */
-  /* The update row: full width, one rule above it, and the sync tone so it is
-     the same signal as the mark in the title bar without being the same glyph
-     alone. Pressing it is a fetch, not a change to the list, so it takes the
-     sync colour and a plain border rather than the accent of a primary action. */
-  .update-feeds {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    flex: none;
-    width: calc(100% - 20px);
-    margin: 4px 10px 0;
-    padding: 7px 9px;
-    border: 1px solid color-mix(in srgb, var(--tone-sync) 26%, var(--border));
-    border-radius: 7px;
-    background: none;
-    color: var(--text-dim);
-    font: inherit;
-    font-size: 12px;
-    text-align: left;
-    cursor: pointer;
-  }
-
-  .update-feeds:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--tone-sync) 10%, transparent);
-    color: var(--text);
-    border-color: color-mix(in srgb, var(--tone-sync) 55%, transparent);
-  }
-
-  .update-feeds:focus-visible {
-    outline: 2px solid var(--tone-sync);
-    outline-offset: 1px;
-  }
-
-  .update-feeds:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-
-  .update-feeds:disabled {
-    cursor: default;
-    color: var(--tone-sync);
-  }
-
-  .update-feeds .upd {
-    flex: 0 0 auto;
-    width: 13px;
-    height: 13px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.9;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  /* The same turn the header's mark makes, so "working" reads the same in both
-     places — and it stops when the pass has its answer, which is when the count
-     in the label does too. */
-  .update-feeds.busy .upd {
-    animation: update-turn 1.1s linear infinite;
-  }
-
-  @keyframes update-turn {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .update-feeds.busy .upd {
-      animation: none;
-    }
-  }
-
   .add {
     flex: none;
     padding: 5px 12px 8px;
@@ -3560,13 +3479,6 @@
     /* The column's glass is the pane's (see `app.css`, ".slot.feeds"): a second
        opaque fill here would sit on top of the material and hide it. */
     background: none;
-  }
-
-  /* With no counts strip drawn, the update row is the last thing on the pane,
-     so it clears the home indicator itself. The strip pays that inset when it
-     is on screen. */
-  :global(html[data-device="phone"]) .sidebar:not(.status-shown) .update-feeds {
-    margin-bottom: calc(var(--safe-bottom) + 8px);
   }
 
   :global(html[data-device="phone"]) .add {

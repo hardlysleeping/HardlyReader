@@ -729,6 +729,14 @@
    * owns the height and the press's own transition.
    */
   let dragH = $state<number | null>(null);
+  /**
+   * The open height the last drag chose, in pixels; null is the stylesheet's
+   * default. A released drawer stays where the finger left it — however little
+   * or much it was pulled out — and the next closing resets it to the default.
+   */
+  let sheetH = $state<number | null>(null);
+  /** Below this much sheet left open, releasing closes it instead. */
+  const DRAWER_MIN_H = 48;
   let dragging = $state(false);
   let dragFromY = 0;
   let dragFromH = 0;
@@ -770,10 +778,13 @@
     dragging = false;
     (event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId);
     const height = dragH ?? dragFromH;
-    // Nearest half, unless it was thrown: 0.5px/ms is slower than a flick and
-    // faster than a considered drag, so it only answers a real throw.
+    // A flick still opens or closes the way it was thrown; otherwise the sheet
+    // stays open at the height it was released at. Only a sliver left below a
+    // bar's height collapses, so pulling it out a little is still a choice.
     const thrown = Math.abs(dragSpeed) > 0.5 ? dragSpeed > 0 : null;
-    pulled = thrown === null ? height > dragMaxH * 0.42 : thrown;
+    const open = thrown === false ? false : height > DRAWER_MIN_H;
+    pulled = open;
+    sheetH = open ? height : null;
     // One frame with the height still pinned under the finger, then the stylesheet
     // takes it back: the release slides from where the finger left it rather than
     // jumping to the nearest end.
@@ -793,6 +804,11 @@
       pulled = false;
       dragging = false;
       dragH = null;
+      sheetH = null;
+    } else if (!pulled && !dragging) {
+      // Any way of putting the list back up — the tab, the scrim, Back, Escape,
+      // choosing a post — returns the next open to the default height.
+      sheetH = null;
     }
   });
 
@@ -1315,6 +1331,7 @@
     style:--t3={`${trackList[2]}px`}
     style:--t4={`${trackList[3]}px`}
     style:--t5={`${trackList[4]}px`}
+    style:--sheet-h={sheetH === null ? null : `${sheetH}px`}
     {ontouchstart}
     {ontouchend}
   >
@@ -1361,7 +1378,11 @@
       {#if buzz.active}
         <BuzzList />
       {:else}
-        <ArticleList onOpen={() => (pulled = false)} />
+        <ArticleList
+          onOpen={() => {
+            if (!chrome.gestures.keepPostListOpen) pulled = false;
+          }}
+        />
       {/if}
     </div>
 

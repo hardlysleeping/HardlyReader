@@ -99,6 +99,13 @@ check(
 );
 
 check(
+  "on a phone the article bar keeps every control on one row",
+  /html\[data-device="phone"\]\) \.toolbar \{\s*gap: 1px;\s*padding: 0 4px;\s*overflow-x: hidden;/.test(pane) &&
+    /html\[data-device="phone"\]\) \.toolbar \.spacer \{\s*display: none;/.test(pane) &&
+    /html\[data-device="phone"\]\) \.toolbar \.icon \{\s*flex: 1 1 0;\s*min-width: 0;/.test(pane),
+);
+
+check(
   "the way out floats in the thumb's corner, not the top left",
   // Owner, 2026-11-02: "i want the floating back button where the floating
   // collapse button is on article view, bottom right, not top left". The numbers
