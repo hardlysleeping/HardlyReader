@@ -114,6 +114,52 @@ check("videoSourcesIn returns only the body's direct clips", () => {
   );
 });
 
+check("audio enclosures are not clips, even with a video-looking extension", () => {
+  eq(
+    videoOf({
+      enclosure: [
+        { href: "https://x.test/ep.ogg", type: "audio/ogg" },
+        { href: "https://x.test/ep.mp4", type: "audio/mp4" },
+      ],
+    }),
+    null,
+    "no clip",
+  );
+  eq(
+    videoOf({
+      media: { content: [{ url: "https://x.test/ep.mp4", type: "audio/mp4" }] },
+    }),
+    null,
+    "no Media RSS clip",
+  );
+});
+
+check("attribute names inside other names or values are not src/poster", () => {
+  eq(
+    videoOf({ content: { content: '<video data-src="https://cdn.test/lazy.mp4"></video>' } }),
+    null,
+    "data-src ignored",
+  );
+  eq(
+    videoOf({
+      content: {
+        content:
+          '<video poster="https://proxy.test/img?src=x.jpg" src="https://cdn.test/clip.mp4"></video>',
+      },
+    }),
+    { url: "https://cdn.test/clip.mp4", poster: "https://proxy.test/img?src=x.jpg" },
+    "embedded src= does not steal the real src",
+  );
+});
+
+check("a self-closing <video> does not claim a later stray <source>", () => {
+  const clips = videoSourcesIn(
+    '<video poster="https://cdn.test/p.jpg" src="https://cdn.test/a.mp4" />' +
+      '<source src="https://cdn.test/b.mp4">',
+  );
+  eq(clips, [{ url: "https://cdn.test/a.mp4", poster: "https://cdn.test/p.jpg" }], "clips");
+});
+
 check("the recent-window cap is 500", () => {
   eq(VIDEO_MAX_ITEMS, 500, "cap");
 });

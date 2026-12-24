@@ -1367,12 +1367,13 @@
         <!-- svelte-ignore a11y_media_has_caption -->
         <video
           class="lead-video"
-          src={leadClip.url}
           poster={leadClip.poster}
           controls
           playsinline
           preload="metadata"
-        ></video>
+        >
+          <source src={leadClip.url} type={leadClip.type} />
+        </video>
       {:else if lead}
         <img
           class="lead"

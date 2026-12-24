@@ -22,7 +22,13 @@ let failures = 0;
 let checks = 0;
 function check(name, ok, detail = "") {
   checks += 1;
-  if (!ok) {
+  let passed = false;
+  try {
+    passed = typeof ok === "function" ? ok() : ok;
+  } catch (error) {
+    detail = detail || String(error);
+  }
+  if (!passed) {
     failures += 1;
     console.log(`FAIL ${name}${detail ? ` — ${detail}` : ""}`);
   }
@@ -91,9 +97,10 @@ for (const [label, source] of [
     /videoSourcesIn\(body, link(?:\s*\|\|\s*null)?\)\.some\(\(source\) => source\.url === clip\.url\)/.test(source),
   );
   check(`${label} renders a native clip with controls, inline and metadata preload`, () => {
-    const video = /<video[\s\S]{0,260}?><\/video>/.exec(source)?.[0] ?? "";
+    const video = /<video[\s\S]*?<\/video>/.exec(source)?.[0] ?? "";
     return (
-      video.includes("leadClip.url") &&
+      /<source\s+[^>]*src=\{leadClip\.url\}/.test(video) &&
+      /type=\{leadClip\.type\}/.test(video) &&
       /controls/.test(video) &&
       /playsinline/.test(video) &&
       /preload="metadata"/.test(video) &&
@@ -101,7 +108,7 @@ for (const [label, source] of [
     );
   });
   check(`${label} shows the clip in place of the lead picture`, () =>
-    /\{#if leadClip\}[\s\S]{0,260}?<video[\s\S]{0,500}?\{:else if lead\}[\s\S]{0,200}?<img[\s\S]{0,60}?class="lead"/.test(source),
+    /\{#if leadClip\}[\s\S]{0,160}?<video[\s\S]{0,500}?<\/video>[\s\S]{0,200}?\{:else if lead\}[\s\S]{0,200}?<img[\s\S]{0,60}?class="lead"/.test(source),
   );
   check(`${label} prepares videos on first attach and every update`, () =>
     /innerHTML = html;[\s\S]{0,160}prepareVideos\(node\)/.test(source) &&

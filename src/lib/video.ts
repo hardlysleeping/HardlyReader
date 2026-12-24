@@ -42,12 +42,29 @@ function decode(value: string): string {
     .replace(/&gt;/gi, ">");
 }
 
-function attr(tag: string, name: string): string | null {
-  const re = new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'=<>\u0060]+))`, "i");
-  const match = re.exec(tag);
-  if (match === null) return null;
-  const value = match[1] ?? match[2] ?? match[3] ?? "";
-  return decode(value).trim();
+/**
+ * Tokenize a tag's attribute list and return the ones that carry values.
+ *
+ * Scanning names at tag level (rather than a regex per sought name) keeps
+ * `data-src` from reading as `src` and stops a `src=` inside another quoted
+ * value from matching.
+ */
+function tagAttributes(source: string): Record<string, string> {
+  const attributes: Record<string, string> = {};
+  const body = source.replace(/\/\s*$/, "");
+  const pattern = /([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(body)) !== null) {
+    const name = (match[1] ?? "").toLowerCase();
+    const value = match[2] ?? match[3] ?? match[4] ?? "";
+    attributes[name] = decode(value).trim();
+  }
+  return attributes;
+}
+
+function attr(attributes: Record<string, string>, name: string): string | null {
+  const value = attributes[name];
+  return value === undefined ? null : value;
 }
 
 function baseOf(item: VideoItem): string | null {
@@ -77,6 +94,10 @@ function isImageType(type: string | undefined): boolean {
   return typeof type === "string" && type.trim().toLowerCase().startsWith("image/");
 }
 
+function isAudioType(type: string | undefined): boolean {
+  return typeof type === "string" && type.trim().toLowerCase().startsWith("audio/");
+}
+
 function looksVideoUrl(url: string): boolean {
   try {
     return VIDEO_EXT.test(new URL(url).pathname);
@@ -96,13 +117,15 @@ function looksImageUrl(url: string): boolean {
 function posterOf(item: VideoItem, base: string | null): string | undefined {
   for (const thumb of item.media?.thumbnail ?? []) {
     const url = resolve(thumb?.url, base);
-    if (url !== null) return url;
+    if (url !== null && !looksVideoUrl(url)) return url;
   }
   for (const enclosure of item.enclosure ?? []) {
     if (!enclosure) continue;
-    if (!isImageType(enclosure.type) && !looksImageUrl(resolve(enclosure.href, base) ?? "")) continue;
+    if (isVideoType(enclosure.type) || isAudioType(enclosure.type)) continue;
     const url = resolve(enclosure.href, base);
-    if (url !== null) return url;
+    if (url === null) continue;
+    if (!isImageType(enclosure.type) && !looksImageUrl(url)) continue;
+    return url;
   }
   return undefined;
 }
@@ -112,6 +135,7 @@ function declaredVideo(item: VideoItem, base: string | null): VideoSource | null
     if (!enclosure) continue;
     const url = resolve(enclosure.href, base);
     if (url === null) continue;
+    if (isAudioType(enclosure.type) || isImageType(enclosure.type)) continue;
     if (!isVideoType(enclosure.type) && !looksVideoUrl(url)) continue;
     const type = enclosure.type?.trim();
     return type ? { url, type } : { url };
@@ -120,6 +144,7 @@ function declaredVideo(item: VideoItem, base: string | null): VideoSource | null
     if (!content) continue;
     const url = resolve(content.url, base);
     if (url === null) continue;
+    if (isAudioType(content.type) || isImageType(content.type)) continue;
     if (!isVideoType(content.type) && !looksVideoUrl(url)) continue;
     const type = content.type?.trim();
     return type ? { url, type } : { url };
@@ -150,10 +175,10 @@ function scanHtml(html: string | null | undefined, base: string | null): VideoSo
   while ((match = tokens.exec(html)) !== null) {
     if (match[3] !== undefined) {
       if (!inside) continue;
-      const tag = `<source ${match[3]}>`;
-      const src = attr(tag, "src");
-      const type = attr(tag, "type") ?? undefined;
-      if (isImageType(type) || type?.toLowerCase().startsWith("audio/")) continue;
+      const attributes = tagAttributes(match[3]);
+      const src = attr(attributes, "src");
+      const type = attr(attributes, "type") ?? undefined;
+      if (isImageType(type) || isAudioType(type)) continue;
       const url = resolve(src, base);
       if (url === null) continue;
       add(type ? { url, type, ...(poster ? { poster } : {}) } : { url, ...(poster ? { poster } : {}) });
@@ -165,14 +190,21 @@ function scanHtml(html: string | null | undefined, base: string | null): VideoSo
       poster = undefined;
       continue;
     }
-    inside = true;
-    const tag = `<video ${match[2]}>`;
-    const declaredPoster = attr(tag, "poster");
-    poster = resolve(declaredPoster, base) ?? undefined;
-    const src = attr(tag, "src");
+    const attributes = tagAttributes(match[2]);
+    const selfClosing = /\/\s*$/.test(match[2]);
+    const declaredPoster = attr(attributes, "poster");
+    const resolvedPoster = resolve(declaredPoster, base) ?? undefined;
+    if (selfClosing) {
+      inside = false;
+      poster = undefined;
+    } else {
+      inside = true;
+      poster = resolvedPoster;
+    }
+    const src = attr(attributes, "src");
     const url = resolve(src, base);
     if (url === null) continue;
-    add(poster ? { url, poster } : { url });
+    add(resolvedPoster ? { url, poster: resolvedPoster } : { url });
   }
   return found;
 }

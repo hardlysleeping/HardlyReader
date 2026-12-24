@@ -189,6 +189,19 @@ function atomLink(block: string): string {
   return fallback;
 }
 
+/** An absolute http(s) media URL against the entry's page, or "" when unsafe. */
+function resolveMedia(raw: string, base: string): string {
+  const trimmed = (raw ?? "").trim();
+  if (trimmed === "") return "";
+  if (/^(?:javascript|vbscript|data|blob|file):/i.test(trimmed)) return "";
+  try {
+    const url = new URL(trimmed, base || undefined);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : "";
+  } catch {
+    return "";
+  }
+}
+
 /**
  * An image for the entry: an RSS enclosure of an image type, an Atom link with
  * `rel="enclosure"`, or a `media:content` / `media:thumbnail` mid-size picture.
@@ -198,6 +211,7 @@ function imageOf(block: string): string {
     const attributes = attributesOf(match[1] ?? "");
     const type = (attributes.type ?? "").toLowerCase();
     const url = attributes.url ?? "";
+    if (type.startsWith("video/") || type.startsWith("audio/")) continue;
     if (url !== "" && (type.startsWith("image/") || /\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(url))) return url;
   }
   // Atom says the same thing with a link: rel="enclosure" and an image type.
@@ -206,6 +220,7 @@ function imageOf(block: string): string {
     if (attributes.rel !== "enclosure") continue;
     const url = attributes.href ?? "";
     const type = (attributes.type ?? "").toLowerCase();
+    if (type.startsWith("video/") || type.startsWith("audio/")) continue;
     if (url !== "" && (type.startsWith("image/") || /\/(jpe?g|png|gif|webp|avif)$/i.test(url.split("?")[0] ?? ""))) {
       return url;
     }
@@ -214,7 +229,13 @@ function imageOf(block: string): string {
     const attributes = attributesOf(match[1] ?? "");
     const url = attributes.url ?? "";
     const medium = (attributes.medium ?? "").toLowerCase();
-    if (url !== "" && (medium === "image" || medium === "" || /\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(url))) {
+    const type = (attributes.type ?? "").trim().toLowerCase();
+    if (url === "") continue;
+    // A video or audio item is a clip, never the entry's still picture.
+    if (medium === "video" || medium === "audio") continue;
+    if (type.startsWith("video/") || type.startsWith("audio/")) continue;
+    if (VIDEO_URL.test(url)) continue;
+    if (medium === "image" || type.startsWith("image/") || /\.(jpe?g|png|gif|webp|avif)(\?|$)/i.test(url)) {
       return url;
     }
   }
@@ -224,43 +245,53 @@ function imageOf(block: string): string {
 /** A direct video declaration, before its poster is worked out. */
 const VIDEO_URL = /\.(?:mp4|m4v|webm|mov|ogv|ogg)(?:$|[?#])/i;
 
-function videoDeclaration(block: string): { url: string; type: string } | null {
-  const looksVideo = (type: string, url: string): boolean =>
-    type.startsWith("video/") || VIDEO_URL.test(url);
+function videoDeclaration(block: string, base: string): { url: string; type: string } | null {
+  const looksVideo = (type: string, url: string, medium = ""): boolean => {
+    if (medium === "audio" || medium === "image") return false;
+    if (type.startsWith("audio/") || type.startsWith("image/")) return false;
+    return type.startsWith("video/") || medium === "video" || VIDEO_URL.test(url);
+  };
   for (const match of block.matchAll(/<enclosure\b([^>]*?)\/?>/gi)) {
     const attributes = attributesOf(match[1] ?? "");
-    const url = attributes.url ?? "";
+    const rawUrl = attributes.url ?? "";
     const type = (attributes.type ?? "").trim();
+    const url = resolveMedia(rawUrl, base);
     if (url !== "" && looksVideo(type.toLowerCase(), url)) return { url, type };
   }
   for (const match of block.matchAll(/<link\b([^>]*?)\/?>/gi)) {
     const attributes = attributesOf(match[1] ?? "");
     if (attributes.rel !== "enclosure") continue;
-    const url = attributes.href ?? "";
+    const rawUrl = attributes.href ?? "";
     const type = (attributes.type ?? "").trim();
+    const url = resolveMedia(rawUrl, base);
     if (url !== "" && looksVideo(type.toLowerCase(), url)) return { url, type };
   }
   for (const match of block.matchAll(/<media:content\b([^>]*?)\/?>/gi)) {
     const attributes = attributesOf(match[1] ?? "");
-    const url = attributes.url ?? "";
+    const rawUrl = attributes.url ?? "";
     const type = (attributes.type ?? "").trim();
     const medium = (attributes.medium ?? "").toLowerCase();
-    if (url !== "" && (medium === "video" || looksVideo(type.toLowerCase(), url))) return { url, type };
+    const url = resolveMedia(rawUrl, base);
+    if (url !== "" && looksVideo(type.toLowerCase(), url, medium)) return { url, type };
   }
   return null;
 }
 
 /** The poster for a declared clip: thumbnail, lead image, or <video poster>. */
-function videoPosterOf(block: string, content: string): string {
+function videoPosterOf(block: string, content: string, base: string): string {
   for (const match of block.matchAll(/<media:thumbnail\b([^>]*?)\/?>/gi)) {
     const attributes = attributesOf(match[1] ?? "");
-    if ((attributes.url ?? "") !== "") return attributes.url;
+    const url = resolveMedia(attributes.url ?? "", base);
+    const type = (attributes.type ?? "").trim().toLowerCase();
+    if (url !== "" && !type.startsWith("video/") && !type.startsWith("audio/") && !VIDEO_URL.test(url)) {
+      return url;
+    }
   }
-  const image = imageOf(block);
+  const image = resolveMedia(imageOf(block), base);
   if (image !== "") return image;
   for (const match of (content ?? "").matchAll(/<video\b([^>]*?)\/?>/gi)) {
     const attributes = attributesOf(match[1] ?? "");
-    const poster = attributes.poster ?? "";
+    const poster = resolveMedia(attributes.poster ?? "", base);
     if (poster !== "") return poster;
   }
   return "";
@@ -312,7 +343,8 @@ export function parseFeed(xml: string, feedUrl = ""): ParsedFeed {
       if (!tags.includes(term)) tags.push(term);
     }
 
-    const declaredVideo = videoDeclaration(block);
+    const videoBase = link || feedUrl;
+    const declaredVideo = videoDeclaration(block, videoBase);
     feed.entries.push({
       id,
       title: title.trim(),
@@ -324,7 +356,7 @@ export function parseFeed(xml: string, feedUrl = ""): ParsedFeed {
       video:
         declaredVideo === null
           ? null
-          : { ...declaredVideo, poster: videoPosterOf(block, content) },
+          : { ...declaredVideo, poster: videoPosterOf(block, content, videoBase) },
       tags,
     });
   }

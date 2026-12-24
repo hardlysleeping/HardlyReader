@@ -277,6 +277,92 @@ const ATOM = `<?xml version="1.0" encoding="utf-8"?>
     const imageOnly = parseFeed(RSS, "https://comics.example/rss");
     eq(imageOnly.entries[0].video, null, "no video");
   });
+
+  const audio = parseFeed(
+    `<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Audio</title>
+    <link>https://audio.example/</link>
+    <item>
+      <title>Podcast ogg</title>
+      <guid>a1</guid>
+      <link>https://audio.example/one</link>
+      <enclosure url="https://cdn.example/ep.ogg" type="audio/ogg" />
+    </item>
+    <item>
+      <title>Podcast mp4</title>
+      <guid>a2</guid>
+      <link>https://audio.example/two</link>
+      <media:content url="https://cdn.example/ep.mp4" type="audio/mp4" />
+    </item>
+    <item>
+      <title>Podcast mp4 medium</title>
+      <guid>a3</guid>
+      <link>https://audio.example/three</link>
+      <media:content url="https://cdn.example/ep2.mp4" type="audio/mp4" medium="audio" />
+    </item>
+  </channel>
+</rss>`,
+    "https://audio.example/feed",
+  );
+  check("audio enclosures and Media RSS audio are never video", () => {
+    eq(audio.entries.map((entry) => entry.video), [null, null, null], "no videos");
+  });
+
+  const bareVideo = parseFeed(
+    `<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Bare video</title>
+    <link>https://clips.example/</link>
+    <item>
+      <title>Only a clip</title>
+      <guid>b1</guid>
+      <link>https://clips.example/one</link>
+      <media:content url="https://cdn.example/one.mp4" type="video/mp4" />
+      <media:thumbnail url="https://cdn.example/one.mp4" />
+    </item>
+  </channel>
+</rss>`,
+    "https://clips.example/feed",
+  );
+  check("a video-only Media RSS entry does not use the clip as its image or poster", () => {
+    eq(bareVideo.entries[0].image, "", "image");
+    eq(bareVideo.entries[0].video, { url: "https://cdn.example/one.mp4", type: "video/mp4", poster: "" }, "video");
+  });
+
+  const relative = parseFeed(
+    `<?xml version="1.0"?>
+<rss version="2.0">
+  <channel>
+    <title>Relative</title>
+    <link>https://rel.example/</link>
+    <item>
+      <title>Relative clip</title>
+      <guid>r1</guid>
+      <link>https://rel.example/posts/one</link>
+      <enclosure url="/media/clip.mp4" type="video/mp4" />
+      <enclosure url="/media/poster.jpg" type="image/jpeg" />
+    </item>
+    <item>
+      <title>Unsafe clip</title>
+      <guid>r2</guid>
+      <link>https://rel.example/posts/two</link>
+      <enclosure url="javascript:alert(1)" type="video/mp4" />
+    </item>
+  </channel>
+</rss>`,
+    "https://rel.example/feed",
+  );
+  check("declared video URLs are resolved to http(s), unsafe schemes dropped", () => {
+    eq(
+      relative.entries[0].video,
+      { url: "https://rel.example/media/clip.mp4", type: "video/mp4", poster: "https://rel.example/media/poster.jpg" },
+      "relative resolved",
+    );
+    eq(relative.entries[1].video, null, "javascript dropped");
+  });
 }
 
 console.log(`\n${passed} checks passed`);
