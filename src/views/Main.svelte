@@ -14,7 +14,9 @@
   import LoadAura from "../components/LoadAura.svelte";
   import MobilePaneStack from "../components/MobilePaneStack.svelte";
   import BuzzList from "../components/BuzzList.svelte";
+  import VideosList from "../components/VideosList.svelte";
   import { buzz } from "../state/buzz.svelte";
+  import { videos } from "../state/videos.svelte";
   import PaneGutter from "../components/PaneGutter.svelte";
   import PhoneHeader from "../components/PhoneHeader.svelte";
   import ReaderPane from "../components/ReaderPane.svelte";
@@ -1377,6 +1379,8 @@
     >
       {#if buzz.active}
         <BuzzList />
+      {:else if videos.active}
+        <VideosList />
       {:else}
         <ArticleList
           onOpen={() => {

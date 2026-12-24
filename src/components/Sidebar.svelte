@@ -36,6 +36,7 @@
   import { theme } from "../state/theme.svelte";
   import { chrome } from "../state/chrome.svelte";
   import { buzz } from "../state/buzz.svelte";
+  import { videos } from "../state/videos.svelte";
   import { icons } from "../state/icons.svelte";
   import Glyph from "./Glyph.svelte";
   import { topics } from "../state/topics.svelte";
@@ -281,6 +282,7 @@
       return;
     }
     if (buzz.active) buzz.close();
+    if (videos.active) videos.close();
     if (!inlinePosts) {
       // Panes two and three have a posts column; it is where the feed belongs.
       await focused.openStream(feed.id, feed.title);
@@ -324,6 +326,7 @@
    */
   async function openHitPost(feed: Subscription, post: PostHit): Promise<void> {
     if (buzz.active) buzz.close();
+    if (videos.active) videos.close();
     if (inlinePosts) {
       if (expandedFeed !== feed.id) rememberTreePlace();
       reader.setExpandedFeed(feed.id);
@@ -513,6 +516,7 @@
     // on screen after a tap — on a phone, 2-pane mode sat on Buzz while the feed
     // the reader had just chosen was nowhere. Leaving Buzz is one boolean.
     if (buzz.active) buzz.close();
+    if (videos.active) videos.close();
     await focused.openStream(streamId, title);
   }
 
@@ -556,8 +560,25 @@
       buzz.close();
       return;
     }
+    if (videos.active) videos.close();
     void buzz.open();
     if (layout.device === "phone" && inlinePosts) mobileNav.show(2);
+  }
+
+  /**
+   * The Videos row: open the all-feeds list of video posts, or shut it.
+   *
+   * Videos and Buzz both own pane 2, so opening one closes the other; on a
+   * phone it also puts the list in front of the reader.
+   */
+  function toggleVideos(): void {
+    if (videos.active) {
+      videos.close();
+      return;
+    }
+    if (buzz.active || buzz.sectionOpen) buzz.close();
+    void videos.open();
+    if (layout.device === "phone") mobileNav.show(2);
   }
 
   /** A topic row: narrow Pane 2 to it, or back to everything. */
@@ -724,6 +745,7 @@
     // Same rule as `open`: a feed tap asks for that feed, so Buzz — which owns
     // the posts pane while it is open — gets out of the way first.
     if (buzz.active) buzz.close();
+    if (videos.active) videos.close();
     rememberTreePlace();
     reader.setExpandedFeed(feed.id);
     await reader.openStream(feed.id, feed.title);
@@ -1772,6 +1794,27 @@
     {/if}
   </div>
 
+  <!-- Videos sits beside Buzz and above Reading list: one list of the posts
+       carrying a direct clip across every visible feed. Pressing it toggles the
+       list; opening it shuts Buzz, since both own the posts pane. -->
+  <div class="section videos-section">
+    <button
+      class="row strong videos-toggle"
+      class:active={videos.active}
+      aria-pressed={videos.active}
+      title="Posts with a direct video across every feed"
+      onclick={toggleVideos}
+    >
+      <span class="video-glyph" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l10-6.5z" /></svg>
+      </span>
+      <span class="label">Videos</span>
+      {#if videos.active && videos.count > 0}
+        <span class="count">{videos.count}</span>
+      {/if}
+    </button>
+  </div>
+
   <div class="section">
     <button
       class="row strong"
@@ -2389,6 +2432,26 @@
 
   .row.buzz-toggle[aria-expanded="true"] .bolt svg {
     fill: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  /* Videos: a play triangle in the row's own ink; the accent marks the open
+     list, the same as Buzz's bolt. */
+  .video-glyph {
+    display: inline-flex;
+    flex: none;
+    width: 13px;
+    height: 13px;
+    margin-left: -1px;
+  }
+
+  .video-glyph svg {
+    width: 100%;
+    height: 100%;
+    fill: currentColor;
+  }
+
+  .row.videos-toggle.active .video-glyph {
+    color: var(--accent);
   }
 
   /* The chevron is its own target at the row's left edge, so the name is free

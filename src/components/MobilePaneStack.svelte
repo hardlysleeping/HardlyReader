@@ -23,8 +23,10 @@
 
   import ArticleList from "./ArticleList.svelte";
   import BuzzList from "./BuzzList.svelte";
+  import VideosList from "./VideosList.svelte";
   import BuzzCoverage from "./BuzzCoverage.svelte";
   import { buzz } from "../state/buzz.svelte";
+  import { videos } from "../state/videos.svelte";
   import ReaderPane from "./ReaderPane.svelte";
   import Sidebar from "./Sidebar.svelte";
   import { motionEase, motionMs } from "../lib/panes";
@@ -309,6 +311,8 @@
         {:else if pane === 2}
           {#if buzz.active}
             <BuzzList />
+          {:else if videos.active}
+            <VideosList />
           {:else}
             <ArticleList />
           {/if}
