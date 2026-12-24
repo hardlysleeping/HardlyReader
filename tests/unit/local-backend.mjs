@@ -186,7 +186,15 @@ async function suite(label, database) {
   /* Entries ---------------------------------------------------------------- */
 
   await store.putEntries([
-    { feedUrl: FEED_A, guid: "a1", title: "A one", published: T + 10, link: "https://a.test/1" },
+    {
+      feedUrl: FEED_A,
+      guid: "a1",
+      title: "A one",
+      published: T + 10,
+      link: "https://a.test/1",
+      enclosure: { href: "https://a.test/poster.jpg", type: "image/jpeg" },
+      video: { href: "https://cdn.a.test/clip.mp4", type: "video/mp4", poster: "https://a.test/poster.jpg" },
+    },
     { feedUrl: FEED_A, guid: "a2", title: "A two", published: T + 20 },
     { feedUrl: FEED_A, guid: "a3", title: "A three", published: T + 30 },
     { feedUrl: FEED_B, guid: "b1", title: "B one", published: T + 40 },
@@ -197,6 +205,20 @@ async function suite(label, database) {
   await check(say("the reading list is newest first, across feeds"), () => {
     const titles = list.items.map((item) => item.title).join(",");
     if (titles !== "B one,A three,A two,A one,B two") throw new Error(titles);
+  });
+
+  await check(say("a stored video becomes Media RSS content and a thumbnail, keeping its image"), () => {
+    const item = list.items.find((entry) => entry.title === "A one");
+    if (!item) throw new Error("A one missing");
+    if (JSON.stringify(item.media?.content) !== JSON.stringify([{ url: "https://cdn.a.test/clip.mp4", type: "video/mp4" }])) {
+      throw new Error(JSON.stringify(item.media?.content));
+    }
+    if (JSON.stringify(item.media?.thumbnail) !== JSON.stringify([{ url: "https://a.test/poster.jpg" }])) {
+      throw new Error(JSON.stringify(item.media?.thumbnail));
+    }
+    if (JSON.stringify(item.enclosure) !== JSON.stringify([{ href: "https://a.test/poster.jpg", type: "image/jpeg" }])) {
+      throw new Error(JSON.stringify(item.enclosure));
+    }
   });
 
   await check(say("an item carries its id, its timestamp and the feed it came from"), () => {

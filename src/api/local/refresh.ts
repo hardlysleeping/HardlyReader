@@ -526,6 +526,14 @@ async function attempt(
       published: entry.publishedAt > 0 ? Math.floor(entry.publishedAt / 1000) : null,
       content: entry.content === "" ? null : entry.content,
       enclosure: entry.image === "" ? null : { href: entry.image },
+      video:
+        entry.video === null
+          ? null
+          : {
+              href: entry.video.url,
+              type: entry.video.type === "" ? null : entry.video.type,
+              poster: entry.video.poster === "" ? null : entry.video.poster,
+            },
     })),
   );
 

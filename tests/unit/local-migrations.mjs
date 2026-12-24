@@ -152,6 +152,9 @@ await check("an unstamped library with an old table is healed and then stamped",
   const healed = report.added.find((entry) => entry.table === "entries");
   if (!healed) fail("entries was not reported as healed");
   if (!healed.columns.includes("stored_at")) fail("stored_at was not added");
+  for (const column of ["video_href", "video_type", "video_poster"]) {
+    if (!healed.columns.includes(column)) fail(`${column} was not added`);
+  }
   equal((await db.select(`SELECT * FROM "entries"`)).length, 1, "the old row survived");
   equal(await readVersion(db), SCHEMA_VERSION, "and the file is stamped");
 });

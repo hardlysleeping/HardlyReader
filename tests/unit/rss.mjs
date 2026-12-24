@@ -209,4 +209,74 @@ const ATOM = `<?xml version="1.0" encoding="utf-8"?>
   });
 }
 
+
+/* ------------------------------------------------------------------------- */
+
+{
+  const feed = parseFeed(
+    `<?xml version="1.0"?>
+<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Clips</title>
+    <link>https://clips.example/</link>
+    <item>
+      <title>RSS enclosure</title>
+      <guid>v1</guid>
+      <link>https://clips.example/one</link>
+      <enclosure url="https://cdn.example/one.mp4" type="video/mp4" />
+      <enclosure url="https://cdn.example/one.jpg" type="image/jpeg" />
+    </item>
+    <item>
+      <title>Media RSS</title>
+      <guid>v2</guid>
+      <link>https://clips.example/two</link>
+      <media:thumbnail url="https://cdn.example/two-thumb.jpg" />
+      <media:content url="https://cdn.example/two.webm" type="video/webm" medium="video" />
+    </item>
+  </channel>
+</rss>`,
+    "https://clips.example/feed",
+  );
+  check("an RSS video enclosure is parsed with its type and image poster", () => {
+    eq(
+      feed.entries[0].video,
+      { url: "https://cdn.example/one.mp4", type: "video/mp4", poster: "https://cdn.example/one.jpg" },
+      "RSS video",
+    );
+  });
+  check("a Media RSS video keeps its own type and thumbnail poster", () => {
+    eq(
+      feed.entries[1].video,
+      { url: "https://cdn.example/two.webm", type: "video/webm", poster: "https://cdn.example/two-thumb.jpg" },
+      "Media RSS video",
+    );
+  });
+
+  const atom = parseFeed(
+    `<?xml version="1.0"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Clips</title>
+  <entry>
+    <title>Atom video</title>
+    <id>tag:clips.example,2026:v3</id>
+    <link rel="alternate" href="https://clips.example/three" />
+    <link rel="enclosure" type="video/webm" href="https://cdn.example/three.webm" />
+    <content type="html">&lt;video poster="https://cdn.example/three.jpg"&gt;&lt;/video&gt;</content>
+  </entry>
+</feed>`,
+    "https://clips.example/atom.xml",
+  );
+  check("an Atom video enclosure keeps the post's video poster", () => {
+    eq(
+      atom.entries[0].video,
+      { url: "https://cdn.example/three.webm", type: "video/webm", poster: "https://cdn.example/three.jpg" },
+      "Atom video",
+    );
+  });
+  check("an image-only entry has no video", () => {
+    const imageOnly = parseFeed(RSS, "https://comics.example/rss");
+    eq(imageOnly.entries[0].video, null, "no video");
+  });
+}
+
 console.log(`\n${passed} checks passed`);

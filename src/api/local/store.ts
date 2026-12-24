@@ -59,6 +59,8 @@ export interface EntryInput {
   summary?: string | null;
   content?: string | null;
   enclosure?: { href: string; type?: string } | null;
+  /** Direct video declared by the feed, with its optional type and poster. */
+  video?: { href: string; type?: string | null; poster?: string | null } | null;
 }
 
 export interface EntryQuery {
@@ -901,6 +903,9 @@ export class LocalStore {
         content: input.content ?? null,
         enclosure_href: input.enclosure?.href ?? null,
         enclosure_type: input.enclosure?.type ?? null,
+        video_href: input.video?.href ?? null,
+        video_type: input.video?.type ?? null,
+        video_poster: input.video?.poster ?? null,
         read: 0,
         starred: 0,
         stored_at: now,

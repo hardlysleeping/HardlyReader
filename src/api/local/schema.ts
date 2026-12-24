@@ -125,6 +125,9 @@ export const TABLES = {
       { name: "content", type: "text" },
       { name: "enclosure_href", type: "text" },
       { name: "enclosure_type", type: "text" },
+      { name: "video_href", type: "text" },
+      { name: "video_type", type: "text" },
+      { name: "video_poster", type: "text" },
       /** 0 or 1, never a boolean — see the note at the top. */
       { name: "read", type: "integer" },
       { name: "starred", type: "integer" },
@@ -375,6 +378,9 @@ export interface EntryRow extends LocalRow {
   content: string | null;
   enclosure_href: string | null;
   enclosure_type: string | null;
+  video_href: string | null;
+  video_type: string | null;
+  video_poster: string | null;
   read: number;
   starred: number;
   stored_at: number;

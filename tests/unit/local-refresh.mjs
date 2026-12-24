@@ -89,6 +89,8 @@ function rssDocument({ title = "A feed", site = "https://a.test", items = [] } =
       <description><![CDATA[${item.content ?? "<p>Body</p>"}]]></description>
       ${item.author === undefined ? "" : `<dc:creator>${item.author}</dc:creator>`}
       ${item.image === undefined ? "" : `<enclosure url="${item.image}" type="image/jpeg" />`}
+      ${item.video === undefined ? "" : `<enclosure url="${item.video}" type="${item.videoType ?? "video/mp4"}" />`}
+      ${item.poster === undefined ? "" : `<media:thumbnail url="${item.poster}" />`}
     </item>`,
     )
     .join("");
@@ -241,6 +243,35 @@ await check("a poll stores the feed's articles", async () => {
   equal(first.content, "<p>Body</p>", "content");
   const second = page.entries.find((entry) => entry.title === "Second");
   equal(second.author, "Someone", "author");
+});
+
+await check("a poll keeps a direct video and its poster beside the image", async () => {
+  const store = await storeWith([FEED_A]);
+  const fetcher = recordingFetcher({
+    [FEED_A]: response(
+      200,
+      rssDocument({
+        items: [
+          {
+            guid: "v1",
+            title: "Clip",
+            image: "https://a.test/poster.jpg",
+            video: "https://cdn.a.test/clip.webm",
+            videoType: "video/webm",
+            poster: "https://a.test/thumb.jpg",
+          },
+        ],
+      }),
+    ),
+  });
+  await refreshDueFeeds({ store, fetch: fetcher, now: T });
+  const page = await store.queryEntries({ feeds: [FEED_A] });
+  const clip = page.entries.find((entry) => entry.title === "Clip");
+  if (!clip) fail("the clip was not stored");
+  equal(clip.enclosure_href, "https://a.test/poster.jpg", "image enclosure");
+  equal(clip.video_href, "https://cdn.a.test/clip.webm", "video href");
+  equal(clip.video_type, "video/webm", "video type");
+  equal(clip.video_poster, "https://a.test/thumb.jpg", "video poster");
 });
 
 await check("a poll stamps the feed and keeps its validators", async () => {

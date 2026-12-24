@@ -33,6 +33,8 @@ export interface ParsedEntry {
   author: string;
   /** A lead image worth showing as a thumbnail, if one was declared. */
   image: string;
+  /** A direct playable clip declared by an enclosure or Media RSS, if any. */
+  video: { url: string; type: string; poster: string } | null;
   /** Raw feed categories/tags, unlabelled: the app's labels are its own. */
   tags: string[];
 }
@@ -219,6 +221,51 @@ function imageOf(block: string): string {
   return "";
 }
 
+/** A direct video declaration, before its poster is worked out. */
+const VIDEO_URL = /\.(?:mp4|m4v|webm|mov|ogv|ogg)(?:$|[?#])/i;
+
+function videoDeclaration(block: string): { url: string; type: string } | null {
+  const looksVideo = (type: string, url: string): boolean =>
+    type.startsWith("video/") || VIDEO_URL.test(url);
+  for (const match of block.matchAll(/<enclosure\b([^>]*?)\/?>/gi)) {
+    const attributes = attributesOf(match[1] ?? "");
+    const url = attributes.url ?? "";
+    const type = (attributes.type ?? "").trim();
+    if (url !== "" && looksVideo(type.toLowerCase(), url)) return { url, type };
+  }
+  for (const match of block.matchAll(/<link\b([^>]*?)\/?>/gi)) {
+    const attributes = attributesOf(match[1] ?? "");
+    if (attributes.rel !== "enclosure") continue;
+    const url = attributes.href ?? "";
+    const type = (attributes.type ?? "").trim();
+    if (url !== "" && looksVideo(type.toLowerCase(), url)) return { url, type };
+  }
+  for (const match of block.matchAll(/<media:content\b([^>]*?)\/?>/gi)) {
+    const attributes = attributesOf(match[1] ?? "");
+    const url = attributes.url ?? "";
+    const type = (attributes.type ?? "").trim();
+    const medium = (attributes.medium ?? "").toLowerCase();
+    if (url !== "" && (medium === "video" || looksVideo(type.toLowerCase(), url))) return { url, type };
+  }
+  return null;
+}
+
+/** The poster for a declared clip: thumbnail, lead image, or <video poster>. */
+function videoPosterOf(block: string, content: string): string {
+  for (const match of block.matchAll(/<media:thumbnail\b([^>]*?)\/?>/gi)) {
+    const attributes = attributesOf(match[1] ?? "");
+    if ((attributes.url ?? "") !== "") return attributes.url;
+  }
+  const image = imageOf(block);
+  if (image !== "") return image;
+  for (const match of (content ?? "").matchAll(/<video\b([^>]*?)\/?>/gi)) {
+    const attributes = attributesOf(match[1] ?? "");
+    const poster = attributes.poster ?? "";
+    if (poster !== "") return poster;
+  }
+  return "";
+}
+
 /**
  * The entries of one feed document.
  *
@@ -265,6 +312,7 @@ export function parseFeed(xml: string, feedUrl = ""): ParsedFeed {
       if (!tags.includes(term)) tags.push(term);
     }
 
+    const declaredVideo = videoDeclaration(block);
     feed.entries.push({
       id,
       title: title.trim(),
@@ -273,6 +321,10 @@ export function parseFeed(xml: string, feedUrl = ""): ParsedFeed {
       content: content.trim(),
       author: textOf(block, "author") || textOf(block, "dc:creator"),
       image: imageOf(block),
+      video:
+        declaredVideo === null
+          ? null
+          : { ...declaredVideo, poster: videoPosterOf(block, content) },
       tags,
     });
   }

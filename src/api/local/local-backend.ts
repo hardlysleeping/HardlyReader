@@ -125,6 +125,18 @@ function toStreamItem(row: EntryRow, feed: FeedRow | undefined): StreamItem {
         ? [{ href: row.enclosure_href }]
         : [{ href: row.enclosure_href, type: row.enclosure_type }];
   }
+  if (row.video_href != null && row.video_href !== "") {
+    item.media = {
+      content: [
+        row.video_type != null && row.video_type !== ""
+          ? { url: row.video_href, type: row.video_type }
+          : { url: row.video_href },
+      ],
+    };
+    if (row.video_poster != null && row.video_poster !== "") {
+      item.media.thumbnail = [{ url: row.video_poster }];
+    }
+  }
 
   return item;
 }
