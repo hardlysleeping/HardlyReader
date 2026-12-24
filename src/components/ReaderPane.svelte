@@ -15,7 +15,7 @@
   import { ledger, type BodyChoice } from "../lib/extract-ledger";
   import { looksTruncated, wantsFullText } from "../lib/full-text";
   import { absoluteTime } from "../lib/format";
-  import { hardenLinks, isExternalHttp, prepareImages, sanitizeArticle } from "../lib/sanitize";
+  import { hardenLinks, isExternalHttp, prepareImages, prepareVideos, sanitizeArticle } from "../lib/sanitize";
   import { bodies } from "../state/bodies.svelte";
   import { picture as drawPicture } from "../state/pictures.svelte";
   import {
@@ -45,6 +45,7 @@
   } from "../lib/picture-zoom";
   import { IMAGE_SCALE, scalePercent } from "../lib/reading-layout";
   import { thumbnailOf, type ThumbSource } from "../lib/thumb";
+  import { videoOf, videoSourcesIn } from "../lib/video";
   import { pullDown } from "../lib/pull";
   import { shareArticle } from "../lib/share";
   import { canSavePhotos, saveNote, savePhoto } from "../lib/photos";
@@ -1054,6 +1055,21 @@
   let brokenLeads = new Set<string>();
 
   /**
+   * The lead clip above the text.
+   *
+   * A direct video declared by the feed or written in its markup plays once in
+   * the article. When the body already carries the same URL the lead copy is
+   * suppressed, so the clip is never drawn twice.
+   */
+  const leadClip = $derived.by(() => {
+    if (!item) return null;
+    const clip = videoOf(item);
+    if (clip === null) return null;
+    if (videoSourcesIn(body, link || null).some((source) => source.url === clip.url)) return null;
+    return clip;
+  });
+
+  /**
    * The lead picture above the text.
    *
    * Suppressed when the article body already contains that same picture: many
@@ -1103,6 +1119,7 @@
     node.innerHTML = html;
     hardenLinks(node);
     prepareImages(node);
+    prepareVideos(node);
     fitPictures();
     // Delegated here rather than via an inline handler: the markup is feed HTML,
     // not Svelte-owned elements, and keyboard users activate the links directly.
@@ -1112,6 +1129,7 @@
         node.innerHTML = next;
         hardenLinks(node);
         prepareImages(node);
+        prepareVideos(node);
         fitPictures();
       },
       destroy() {
@@ -1345,7 +1363,17 @@
         {/if}
       </p>
 
-      {#if lead}
+      {#if leadClip}
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video
+          class="lead-video"
+          src={leadClip.url}
+          poster={leadClip.poster}
+          controls
+          playsinline
+          preload="metadata"
+        ></video>
+      {:else if lead}
         <img
           class="lead"
           use:drawPicture={{ url: lead, variant: "full", frame: pageWidth }}
@@ -1953,6 +1981,18 @@
     background: var(--hover);
   }
 
+  .lead-video {
+    display: block;
+    width: 100%;
+    max-width: var(--page-width, 100%);
+    max-height: var(--page-height, 70vh);
+    height: auto;
+    margin-block: 0 20px;
+    margin-inline: auto;
+    object-fit: contain;
+    background: #000;
+  }
+
   .byline {
     margin: 0 0 22px;
     font-size: 12px;
@@ -1996,6 +2036,18 @@
   /* Every picture in the body takes the pane's full width and keeps its own
      height. The text column stays at 780px; the pictures do not, because a
      column of empty space beside them is the thing being fixed. */
+  .content :global(video) {
+    display: block;
+    width: 100%;
+    max-width: var(--page-width, 100%);
+    max-height: var(--page-height, 70vh);
+    height: auto;
+    margin-block: 1em;
+    margin-inline: auto;
+    object-fit: contain;
+    background: #000;
+  }
+
   .content :global(img) {
     display: block;
     /* Same rule as the lead, and the same reason: a page fits the frame rather
@@ -2014,6 +2066,10 @@
   /* A phone has one axis. A code block that cannot wrap is a code block to wrap
      anyway: the alternative is a page that slides sideways under the thumb that
      is trying to read it. */
+  :global(html[data-device="phone"]) .lead-video {
+    width: 100%;
+    max-height: 70vh;
+  }
   :global(html[data-device="phone"]) .content :global(pre) {
     overflow-x: visible;
     white-space: pre-wrap;

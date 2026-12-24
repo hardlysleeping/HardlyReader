@@ -24,8 +24,9 @@
   } from "../lib/extract";
   import { ledger } from "../lib/extract-ledger";
   import { looksTruncated, wantsFullText } from "../lib/full-text";
-  import { hardenLinks, isExternalHttp, prepareImages, sanitizeArticle } from "../lib/sanitize";
+  import { hardenLinks, isExternalHttp, prepareImages, prepareVideos, sanitizeArticle } from "../lib/sanitize";
   import { thumbnailOf, type ThumbSource } from "../lib/thumb";
+  import { videoOf, videoSourcesIn } from "../lib/video";
   import { bodies } from "../state/bodies.svelte";
   import { picture as drawPicture } from "../state/pictures.svelte";
   import { reader } from "../state/reader.svelte";
@@ -123,6 +124,14 @@
 
   let brokenLead = $state(false);
 
+  /** A direct clip the feed declared or the post embeds, drawn once at the top. */
+  const leadClip = $derived.by(() => {
+    const clip = videoOf(item);
+    if (clip === null) return null;
+    if (videoSourcesIn(body, link || null).some((source) => source.url === clip.url)) return null;
+    return clip;
+  });
+
   /** The feed's picture above the words, unless the words already carry it. */
   const lead = $derived.by(() => {
     if (!reading.articleImage || brokenLead) return null;
@@ -160,12 +169,14 @@
     node.innerHTML = html;
     hardenLinks(node);
     prepareImages(node);
+    prepareVideos(node);
     node.addEventListener("click", intercept);
     return {
       update(next: string) {
         node.innerHTML = next;
         hardenLinks(node);
         prepareImages(node);
+        prepareVideos(node);
       },
       destroy() {
         node.removeEventListener("click", intercept);
@@ -194,7 +205,17 @@
     </button>
   </div>
 
-  {#if lead}
+  {#if leadClip}
+    <!-- svelte-ignore a11y_media_has_caption -->
+    <video
+      class="lead-video"
+      src={leadClip.url}
+      poster={leadClip.poster}
+      controls
+      playsinline
+      preload="metadata"
+    ></video>
+  {:else if lead}
     <img
       class="lead"
       use:drawPicture={{ url: lead, variant: "full" }}
@@ -305,6 +326,17 @@
     overflow-wrap: anywhere;
   }
 
+  .lead-video {
+    display: block;
+    width: 100%;
+    max-width: min(100%, 780px);
+    max-height: 70vh;
+    height: auto;
+    margin: 0 auto 16px;
+    object-fit: contain;
+    background: #000;
+  }
+
   .content :global(img) {
     display: block;
     width: auto;
@@ -312,6 +344,15 @@
     height: auto;
     object-fit: contain;
     margin: 1em auto;
+  }
+
+  .content :global(video) {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    margin: 1em auto;
+    background: #000;
   }
 
   .content :global(pre) {

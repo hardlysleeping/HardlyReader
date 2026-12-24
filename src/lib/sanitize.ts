@@ -56,6 +56,26 @@ export function prepareImages(root: ParentNode): void {
   }
 }
 
+/**
+ * Makes a direct `<video>` in an already-sanitised fragment a deliberate
+ * player, never an autoplaying one.
+ *
+ * The feed's markup may ask to start by itself or loop; both are removed here
+ * rather than trusted. `controls` and `playsinline` are set in the DOM because
+ * they are the difference between a clip a phone can play in place and a blank
+ * rectangle, and `preload="metadata"` loads the first frame without pulling the
+ * whole file until the reader presses play.
+ */
+export function prepareVideos(root: ParentNode): void {
+  for (const video of root.querySelectorAll("video")) {
+    video.setAttribute("controls", "");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("preload", "metadata");
+    video.removeAttribute("autoplay");
+    video.removeAttribute("loop");
+  }
+}
+
 export function isExternalHttp(href: string | null): href is string {
   return typeof href === "string" && /^https?:\/\//i.test(href);
 }
