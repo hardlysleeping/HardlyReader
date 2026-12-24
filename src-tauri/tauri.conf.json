@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "HardlyReader",
-  "version": "0.6.51",
+  "version": "0.6.52",
   "identifier": "ing.hardlysleep.hardlyreader",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -34,7 +34,7 @@
       "icons/icon.ico"
     ],
     "android": {
-      "versionCode": 6046
+      "versionCode": 6047
     }
   }
 }

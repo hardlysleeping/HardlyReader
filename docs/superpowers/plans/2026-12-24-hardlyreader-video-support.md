@@ -39,7 +39,7 @@
 - Consumes: `StreamItem` fields (`enclosure`, `media`, `content`, `summary`, `alternate`, `canonical`).
 - Produces: `VideoSource { url: string; type?: string; poster?: string }`; `VIDEO_MAX_ITEMS = 500`; `videoOf(item): VideoSource | null`; `videoSourcesIn(html, base): VideoSource[]`.
 
-- [ ] **Step 1: Write failing detection tests**
+- [x] **Step 1: Write failing detection tests**
 
 Create `tests/unit/video.mjs` with checks that:
 - a video enclosure (`type="video/mp4"`) returns `{url, type}` with poster from an image enclosure;
@@ -52,11 +52,11 @@ Create `tests/unit/video.mjs` with checks that:
 Run: `node --experimental-strip-types --import ./tests/unit/register-ts.mjs tests/unit/video.mjs`
 Expected: FAIL (module missing).
 
-- [ ] **Step 2: Implement `src/lib/video.ts`**
+- [x] **Step 2: Implement `src/lib/video.ts`**
 
 Check explicit video declarations first: `enclosure` and `media.content` whose type starts `video/` or whose URL has a direct video extension (`.mp4`, `.m4v`, `.webm`, `.mov`, `.ogv`, `.ogg`, ignoring query/fragment), accepting only absolute or resolvable `http(s)` URLs. Then scan content/summary for `<video>`/`<source>` with `src`; use `poster` when present. Poster falls back to `media.thumbnail`, an image enclosure, or no poster. Reject embeddings, non-http(s) schemes, and images. `videoSourcesIn(html, base)` is the HTML-only scan reused by `videoOf`.
 
-- [ ] **Step 3: Run tests and commit**
+- [x] **Step 3: Run tests and commit**
 
 Run the command in Step 1; Expected: PASS. Commit `src/lib/video.ts` and `tests/unit/video.mjs`.
 
@@ -75,17 +75,17 @@ Run the command in Step 1; Expected: PASS. Commit `src/lib/video.ts` and `tests/
 **Interfaces:**
 - Produces: `ParsedEntry.video: { url: string; type: string; poster: string } | null`; `EntryInput.video?: { href: string; type?: string | null; poster?: string | null } | null`; columns `video_href`, `video_type`, `video_poster`.
 
-- [ ] **Step 1: Write failing parser/local checks**
+- [x] **Step 1: Write failing parser/local checks**
 
 Extend `rss.mjs` to assert a video enclosure/Atom enclosure/Media RSS video is parsed with type and poster. Extend `local-refresh.mjs` to refresh a feed carrying a video enclosure and assert the stored entry reconstructs `media.content` video plus poster while keeping an image enclosure. Extend `local-migrations.mjs` to assert `ensureColumns` adds the three `entries` columns to an old table and heals idempotently.
 
 Run each suite; Expected: FAIL.
 
-- [ ] **Step 2: Implement parsing, schema, store, refresh, backend**
+- [x] **Step 2: Implement parsing, schema, store, refresh, backend**
 
 Parse direct video declarations in `rss.ts` (RSS/Atom enclosure, Media RSS `media:content`, poster from media thumbnail/image enclosure/`<video poster>`). Add nullable `video_href`/`video_type`/`video_poster` columns and `EntryRow` fields. Store them in `putEntries`; map `parsed.entries[].video` in `refresh.ts`; in `toStreamItem` build `media.content` with video URL/type and `media.thumbnail` with poster when present, leaving `enclosure` image behavior unchanged. Move the `ensureColumns` test's expected added-column list to include the new entry columns where applicable.
 
-- [ ] **Step 3: Run the three suites and commit**
+- [x] **Step 3: Run the three suites and commit**
 
 Run the three focused suites; Expected: PASS. Commit the changes.
 
@@ -100,17 +100,17 @@ Run the three focused suites; Expected: PASS. Commit the changes.
 **Interfaces:**
 - Produces: `prepareVideos(root: ParentNode): void`.
 
-- [ ] **Step 1: Write failing `prepareVideos` check**
+- [x] **Step 1: Write failing `prepareVideos` check**
 
 In `tests/unit/videos-ui.mjs`, feed a fake root whose `querySelectorAll("video")` returns fake video elements, and assert `controls`, `playsinline`, `preload="metadata"` are set and `autoplay`/`loop` are removed.
 
 Run: Expected: FAIL.
 
-- [ ] **Step 2: Implement `prepareVideos`**
+- [x] **Step 2: Implement `prepareVideos`**
 
 For every `<video>` in the root, set `controls`, `playsinline`, `preload="metadata"`, remove `autoplay` and `loop`; leave poster/source untouched. Never add iframes or scripts.
 
-- [ ] **Step 3: Run test and commit**
+- [x] **Step 3: Run test and commit**
 
 Run `videos-ui.mjs`; Expected: PASS. Commit.
 
@@ -127,15 +127,15 @@ Run `videos-ui.mjs`; Expected: PASS. Commit.
 - Consumes: `videoOf`, `videoSourcesIn`, `prepareVideos`.
 - Produces: native lead `<video>` with `controls`, `playsinline`, `preload="metadata"`, and no autoplay; `prepareVideos(node)` in both `attach()` paths.
 
-- [ ] **Step 1: Add failing source/behavior checks**
+- [x] **Step 1: Add failing source/behavior checks**
 
 Assert both components import `videoOf`/`videoSourcesIn`/`prepareVideos`, render `controls` + `playsinline` + `preload="metadata"`, suppress the lead image when a lead video is shown, and call `prepareVideos(node)` after `innerHTML` assignment in attach/update.
 
-- [ ] **Step 2: Implement playback**
+- [x] **Step 2: Implement playback**
 
 In `ReaderPane.svelte` and `InlineArticle.svelte`, derive a lead clip with `videoOf(item)`, suppress it when `body` already contains the same URL (`videoSourcesIn(body, link)`), render it after the byline/before the body with its poster, skip the lead image while a lead video is present, and call `prepareVideos(node)` wherever `prepareImages(node)` runs. Add `.lead-video` and `.content :global(video)` sizing styles that fit the article column/page without horizontal overflow, including phone rules under `html[data-device="phone"]`.
 
-- [ ] **Step 3: Run `videos-ui.mjs`; Expected: PASS. Commit.**
+- [x] **Step 3: Run `videos-ui.mjs`; Expected: PASS. Commit.**
 
 ---
 
@@ -153,15 +153,15 @@ In `ReaderPane.svelte` and `InlineArticle.svelte`, derive a lead clip with `vide
 - `VideosState` exposes `active`, `items`, `loading`, `error`, `count`, `open()`, `close()`, `refreshIfStale(at?)`.
 - `VideosList` renders rows from `videoOf(item)`, selects with `reader.select(item)`, and advances phones with `mobileNav.show(3)`.
 
-- [ ] **Step 1: Write failing wiring checks**
+- [x] **Step 1: Write failing wiring checks**
 
 Assert `videos.svelte.ts` fetches `reader.recentItems(READING_LIST, VIDEO_MAX_ITEMS)`, filters by visible `reader.categories` feeds and `videoOf(item) !== null`, and has generation/abort guards. Assert Sidebar has a `Videos` row after Buzz and before Reading list, toggling via `videos.open()/close()`, shows the count while active, and closes Videos in the same feed/search navigation paths that close Buzz. Assert Main and MobilePaneStack render `VideosList` when `videos.active`. Also check `VideosList` source for `reader.select(item)`, `mobileNav.show(3)`, loading/error/empty states.
 
-- [ ] **Step 2: Implement state, component, and wiring**
+- [x] **Step 2: Implement state, component, and wiring**
 
 Mirror Buzz's window load into `VideosState`, with a play-glyph placeholder/poster thumbnail rows, feed title and age meta. Add the Videos sidebar row directly after the Buzz section, a play icon with active styling, phone `mobileNav.show(2)` on toggle, and mutual exclusion: opening Videos closes Buzz; opening Buzz closes Videos. Wire `VideosList` into Main pane 2 and MobilePaneStack pane 2, and close Videos in sidebar `open`, `openHitFeed`, `openHitPost`, and `toggleFeed`.
 
-- [ ] **Step 3: Run focused suites and `svelte-check`; commit**
+- [x] **Step 3: Run focused suites and `svelte-check`; commit**
 
 Run `video.mjs`, `videos-ui.mjs`, `rss.mjs`, `local-refresh.mjs`, `local-migrations.mjs`, `buzz-section.mjs`, `csp.mjs`, then `npm run check` (0 errors). Commit.
 
@@ -171,6 +171,6 @@ Run `video.mjs`, `videos-ui.mjs`, `rss.mjs`, `local-refresh.mjs`, `local-migrati
 
 **Files:** none unless verification finds a defect.
 
-- [ ] **Step 1:** Run the focused suites in one batch and `npm run check`; record outputs.
-- [ ] **Step 2:** Update the design/plan status as implemented and commit any doc change.
+- [x] **Step 1:** Run the focused suites in one batch and `npm run check`; record outputs.
+- [x] **Step 2:** Update the design/plan status as implemented and commit any doc change.
 - [ ] **Step 3:** Prepare version bump and release only after the implementation passes review; use one Codemagic dispatch if releasing.

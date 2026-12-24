@@ -179,6 +179,9 @@ The list is the point, so most of this is about arranging it and getting through
 - **Buzz** — the stories more than one feed is telling: posts clustered by what they
   are about, one row per story that at least two of your feeds carry, ranked by how
   many do, with a topic filter over the whole window.
+- **Videos** — posts carrying a direct video across every feed, in one list beside
+  Buzz; the clip plays in the article with native controls and never autoplays. Only
+  direct video files are listed, not embed players.
 - **Appearance** beyond dark and light: dark *is* true black — page and panels both
   `#000`, so an OLED screen draws nothing it does not have to — with your own
   wallpaper and its blur, dim and bloom, glass panels, per-category icons,

@@ -1,7 +1,7 @@
 # HardlyReader video support — design
 
 Date: 2026-12-24
-Status: awaiting owner approval
+Status: implemented (0.6.52)
 Base: `master` @ `4613452` (v0.6.51)
 
 ## Intent

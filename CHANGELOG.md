@@ -4,6 +4,22 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.52] — 2026-12-24
+
+### Added
+
+- **Posts with a direct video appear in one Videos list beside Buzz.** The list gathers
+  video posts across every visible feed in the recent 500-post window, with a poster
+  thumbnail or play glyph, feed name and age; pressing a row opens the post. Opening
+  Videos closes Buzz and vice versa, and picking a feed returns to that feed's posts.
+  Only direct video files are listed — an enclosure or Media RSS clip, or a
+  `<video>`/`<source>` in the post — never YouTube/Vimeo embeds.
+- **Direct video plays in the article.** A clip declared by the feed or written in the
+  post's markup is shown once above the text (or inline where the body already carries
+  it) with native controls, no autoplay, and a metadata-only preload so a phone plays
+  it in place without pulling the whole file. Local libraries keep the clip and poster
+  metadata in new nullable columns; older libraries heal automatically.
+
 ## [0.6.51] — 2026-12-21
 
 ### Changed
