@@ -173,4 +173,4 @@ Run `video.mjs`, `videos-ui.mjs`, `rss.mjs`, `local-refresh.mjs`, `local-migrati
 
 - [x] **Step 1:** Run the focused suites in one batch and `npm run check`; record outputs.
 - [x] **Step 2:** Update the design/plan status as implemented and commit any doc change.
-- [ ] **Step 3:** Prepare version bump and release only after the implementation passes review; use one Codemagic dispatch if releasing.
+- [x] **Step 3:** Prepare version bump and release only after the implementation passes review; use one Codemagic dispatch if releasing.
