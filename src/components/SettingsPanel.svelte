@@ -25,6 +25,7 @@
   import CloudAccountPanel from "./CloudAccountPanel.svelte";
   import DeviceSyncPanel from "./DeviceSyncPanel.svelte";
   import ExtensionsPanel from "./ExtensionsPanel.svelte";
+  import FeaturesPanel from "./FeaturesPanel.svelte";
   import IconsPanel from "./IconsPanel.svelte";
   import RemovedPanel from "./RemovedPanel.svelte";
   import IndentControl from "./IndentControl.svelte";
@@ -63,7 +64,7 @@
     onsignout?: () => void;
   } = $props();
 
-  type SectionId = "accounts" | "extensions" | "account" | "messages" | "feeds" | "removed" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "copy" | "about";
+  type SectionId = "accounts" | "features" | "extensions" | "account" | "messages" | "feeds" | "removed" | "appearance" | "icons" | "reading" | "list" | "gestures" | "layout" | "bodies" | "refreshing" | "device-sync" | "copy" | "about";
 
   /**
    * The sections, in the order someone looks for them: who I am, what is in the
@@ -93,6 +94,7 @@
    */
   const SECTIONS: { id: SectionId; label: string; note: string; phone?: boolean }[] = [
     { id: "accounts", label: "Accounts", note: "This account, this server" },
+    { id: "features", label: "Features", note: "Buzz, Videos and Source" },
     { id: "extensions", label: "Extensions", note: "Installed, working, or missing" },
     { id: "account", label: "Account", note: "HardlyReader account, devices" },
     { id: "messages", label: "Messages", note: "Notes from HardlyReader" },
@@ -142,6 +144,7 @@
   /** Which sections are open. Accounts starts open: it is the shortest one. */
   let opened = $state<Record<SectionId, boolean>>({
     accounts: true,
+    features: false,
     extensions: false,
     account: false,
     messages: false,
@@ -200,6 +203,12 @@
 
   function close(): void {
     open = false;
+  }
+
+  /** Opens the Device sync section and brings it into view, from Features. */
+  function openDeviceSync(): void {
+    opened["device-sync"] = true;
+    document.getElementById("settings-device-sync")?.scrollIntoView({ block: "start" });
   }
 
   function signOut(): void {
@@ -384,6 +393,7 @@
       {#each sections as section (section.id)}
         <details
           class="sec"
+          id={`settings-${section.id}`}
           open={opened[section.id]}
           ontoggle={(event) => (opened[section.id] = event.currentTarget.open)}
         >
@@ -408,6 +418,15 @@
                    switching and signing out can never disagree between the two
                    frames. -->
               <AccountsBody onadd={() => onaddaccount?.()} onsignout={signOut} />
+            {:else if section.id === "features"}
+              <!-- Optional sidebar additions, off on a fresh install and included
+                   with HardlySyncing. The switches stay here while locked so the
+                   premium note and the way to Device sync are one press apart. -->
+              <FeaturesPanel
+                upgradelink={sections.some((entry) => entry.id === "device-sync") &&
+                  reader.upgradePitch !== "nothing"}
+                onopenupgrade={openDeviceSync}
+              />
             {:else if section.id === "account"}
               <!-- The HardlyReader account itself: sign-in, the doors it has, the
                    devices it is signed in on, and the deletion. A separate component

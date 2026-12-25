@@ -10,8 +10,8 @@
    *
    * - **Feeds** — the wordmark, and nothing to the left of it, because there is
    *   nothing behind the feeds.
-   * - **Posts** — `‹ Feeds` and the stream's own name (the category, the filter).
-   * - **Article** — `‹ Posts` and the post's title.
+   * - **Posts** — a back squircle and the stream's own name (the category, the filter).
+   * - **Article** — a back squircle and the post's title.
    *
    * The left control is one step outward, and it is the *same* step every other
    * way out takes: the stack's `mobileNav.back()`, which is what the edge swipe
@@ -160,13 +160,13 @@
   const hideArrangement = $derived(articleTop && layout.mode === 1);
 
   /**
-   * What the left control goes back to, named as the destination.
+   * What the left control goes back to, named for the accessible label.
    *
    * Read from the nav rather than assumed from the depth number: a shallower
    * pane can be slid *over* a deeper one — the feeds over the posts, the posts
    * over an article — and there `back` lands on the pane underneath rather than
-   * one step further out. A control that says "Feeds" and goes to the article
-   * is worse than no control at all.
+   * one step further out. A control announced as "Feeds" that goes to the
+   * article is worse than no naming at all.
    */
   const backTo = $derived.by((): "Feeds" | "Posts" | "Article" => {
     // The walk's one step out of an article is the feeds it came from.
@@ -355,8 +355,9 @@
       aria-label={`Back to the ${backTo.toLowerCase()}`}
       title={`Back to the ${backTo.toLowerCase()}`}
     >
-      <span class="chev" aria-hidden="true">‹</span>
-      <span class="back-to">{backTo}</span>
+      <svg class="back-glyph" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M14.5 5.5 8 12l6.5 6.5" />
+      </svg>
     </button>
     <!-- The pane you are in, named — except for an article, which names itself.
          A post's own headline is the first thing under this bar and the biggest
@@ -580,7 +581,7 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    font-size: 13.5px;
+    font-size: 17px;
     font-weight: 650;
     letter-spacing: -0.01em;
   }
@@ -600,7 +601,7 @@
     background: none;
     color: inherit;
     font: inherit;
-    font-size: 13.5px;
+    font-size: 17px;
     font-weight: 650;
     letter-spacing: -0.01em;
     cursor: pointer;
@@ -614,43 +615,51 @@
     transform: scale(0.97);
   }
 
-  /* One step out. The glyph and the word are one control, so the thing that
-     says "back" and the thing that names where back goes cannot be aimed at
-     separately. */
+  /* One step out: a bordered squircle with the back glyph inside, matching the
+     other seats on the bar. The destination is kept in the accessible label and
+     tooltip rather than drawn as a word beside the arrow. */
   .step {
     display: inline-flex;
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: 0 0 auto;
     align-items: center;
-    gap: 2px;
+    justify-content: center;
+    width: 30px;
     height: 30px;
-    margin-left: -4px;
-    padding: 0 6px 0 2px;
-    border: 0;
-    border-radius: 8px;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--text-dim) 28%, var(--border));
+    border-radius: 10px;
     background: none;
     color: var(--text-dim);
     font: inherit;
-    font-size: 12.5px;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 120ms ease,
+      background 120ms ease,
+      border-color 120ms ease,
+      transform 80ms ease;
   }
 
   .step:hover,
   .step:focus-visible {
     color: var(--text);
     background: var(--hover);
+    border-color: color-mix(in srgb, var(--text-dim) 55%, var(--border));
   }
 
-  .chev {
-    font-size: 17px;
-    line-height: 1;
+  .step:active {
+    transform: scale(0.95);
   }
 
-  .back-to {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
+  .back-glyph {
+    display: block;
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   /* The pane you are in. It gives up characters before anything else moves, so

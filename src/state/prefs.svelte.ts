@@ -57,6 +57,7 @@ import { search } from "./search.svelte";
 import { theme } from "./theme.svelte";
 import { topics } from "./topics.svelte";
 import { icons } from "./icons.svelte";
+import { features } from "./features.svelte";
 import { removal } from "./removal.svelte";
 
 /**
@@ -84,6 +85,7 @@ const STORES: Record<PrefsNamespace, PrefsStore> = {
   search: { snapshot: () => search.snapshot(), adopt: (value) => search.adopt(value) },
   topics: { snapshot: () => topics.snapshot(), adopt: (value) => topics.adopt(value) },
   icons: { snapshot: () => icons.snapshot(), adopt: (value) => icons.adopt(value) },
+  features: { snapshot: () => features.snapshot(), adopt: (value) => features.adopt(value) },
   // Removals follow the account, not the device: a feed removed on the phone is
   // gone from the desk's sidebar too. On a library that lives on this device
   // there is no account document to write, so the record stays where it was made

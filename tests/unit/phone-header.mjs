@@ -109,8 +109,8 @@ check(
 check("and no control to its left", !/class="step"/.test(feedDepth) && !/onclick=\{back\}/.test(feedDepth));
 
 const deeper = between(header, "{:else}", "</header>");
-check("every deeper level draws the step out", /class="step"[\s\S]{0,240}?onclick=\{back\}/.test(deeper));
-check("the step out names its destination, visibly", /<span class="chev"[^>]*>‹<\/span>\s*<span class="back-to">\{backTo\}<\/span>/.test(deeper));
+check("every deeper level draws the step out", /class="step"[\s\S]{0,260}?onclick=\{back\}/.test(deeper));
+check("the step out is just a large back glyph inside a bordered squircle", /class="back-glyph"[\s\S]{0,120}?d="M14\.5 5\.5 8 12l6\.5 6\.5"/.test(deeper) && !/class="back-to"/.test(deeper) && /\.step \{[\s\S]{0,500}?border-radius: 10px;/.test(header));
 check(
   "and says the same thing to a screen reader",
   /aria-label=\{`Back to the \$\{backTo\.toLowerCase\(\)\}`\}/.test(deeper),
@@ -122,6 +122,7 @@ check(
 // that state draw the wordmark with no way out.
 check("the root is asked of the nav, not of the depth", /const atRoot = \$derived\(slideStack \? mobileNav\.depth === 0 : depth === 1\)/.test(header));
 check("the wordmark is drawn only there", /#if atRoot/.test(header));
+check("the wordmark uses a title-bar font size", /\.wordmark \{[\s\S]{0,400}?font-size: 17px;/.test(header) && /\.wordmark\.as-button \{[\s\S]{0,500}?font-size: 17px;/.test(header));
 
 // Posts → Feeds, Article → Posts, and a pane slid over another → the pane it was
 // slid over. The walk's one step is the feeds, because in one column there is no

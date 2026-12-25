@@ -178,7 +178,7 @@ try {
   // State first: the components import them by the names the compiler rewrites.
   // Libraries first: a `.ts` module Node loads in place cannot resolve its own
   // extensionless imports, so anything below them is built and rewritten too.
-  for (const lib of ["src/lib/article-filter.ts", "src/lib/version.ts", "src/lib/list-view.ts", "src/lib/sync-setup.ts", "src/lib/prefs-sync.ts", "src/lib/account-device.ts", "src/lib/images.ts", "src/lib/image-cache.ts", "src/lib/removal.ts"]) {
+  for (const lib of ["src/lib/article-filter.ts", "src/lib/version.ts", "src/lib/list-view.ts", "src/lib/sync-setup.ts", "src/lib/prefs-sync.ts", "src/lib/account-device.ts", "src/lib/images.ts", "src/lib/image-cache.ts", "src/lib/removal.ts", "src/lib/features.ts"]) {
     buildRunes(lib);
   }
 
@@ -186,6 +186,7 @@ try {
     "src/state/mobile-nav.svelte.ts",
     "src/state/layout.svelte.ts",
     "src/state/theme.svelte.ts",
+    "src/state/features.svelte.ts",
     "src/state/chrome.svelte.ts",
     "src/state/reading.svelte.ts",
     "src/state/lan.svelte.ts",
@@ -206,6 +207,9 @@ try {
   // The Recently removed section: its records are a store of their own, and the
   // reader imports it to decide when to send them — so it is built first.
   buildRunes("src/state/removal.svelte.ts");
+  // The Saved text section's retention rows and the reader's library pass
+  // share a store; BodyPanel mounts it before Reader can be asked for a profile.
+  buildRunes("src/state/retention.svelte.ts");
   buildRunes("src/state/reader.svelte.ts");
 
   // The Category icons section: the store's shape lives in `lib/icons` (which
@@ -233,6 +237,7 @@ try {
   await buildComponent("src/components/DeviceSyncPanel.svelte");
   await buildComponent("src/components/CopyFromServer.svelte");
   await buildComponent("src/components/ExtensionsPanel.svelte");
+  await buildComponent("src/components/FeaturesPanel.svelte");
   await buildComponent("src/components/GesturesPanel.svelte");
   await buildComponent("src/components/Glyph.svelte");
   await buildComponent("src/components/IconGrid.svelte");
@@ -288,7 +293,7 @@ try {
   // -------------------------------------------------------------------------
   // The sections: seven disclosures, each with its own rows inside it.
   // -------------------------------------------------------------------------
-  const SECTIONS = ["Accounts", "Account", "Appearance", "Reading", "Layout", "Refreshing", "About"];
+  const SECTIONS = ["Accounts", "Features", "Account", "Appearance", "Reading", "Layout", "Refreshing", "About"];
   {
     const body = draw();
     // Sections carry `class="sec"`. Counted by that class, not by every
@@ -299,8 +304,8 @@ try {
     // Ten now: Category icons joined the desktop set, then Gestures, then
     // Recently removed (sixteen ids, five of them phone-only or filtered out
     // here).
-    check("there are ten sections", sections(body) === 10, String(sections(body)));
-    check("every one is a disclosure with a summary", count(body, 'class="sum') === 10, String(count(body, 'class="sum')));
+    check("there are eleven sections", sections(body) === 11, String(sections(body)));
+    check("every one is a disclosure with a summary", count(body, 'class="sum') === 11, String(count(body, 'class="sum')));
     check("every section is named", SECTIONS.every((label) => new RegExp(`<span class="label[^"]*">${label}(?:<!--[^>]*-->)*</span>`).test(body)));
     check("and says what is in it", SECTIONS.every((label) => hasClass(section(body, label), "note")));
     // Native `<details>` is the mechanism: the content is inside the disclosure,
@@ -476,6 +481,41 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Features: three optional sidebar rows, off by default and locked without
+  // HardlySyncing, with a way straight to the existing Device sync upgrade.
+  // -------------------------------------------------------------------------
+  {
+    const { reader } = await import(built.get(join(ROOT, "src/state/reader.svelte.ts")));
+    const { features } = await import(built.get(join(ROOT, "src/state/features.svelte.ts")));
+
+    reader.paid = false;
+    reader.profile = null;
+    reader.subscriptions = [];
+    const locked = section(draw(), "Features");
+    const lockedWords = locked.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+    check("Features names all three optional rows", ["Buzz", "Videos", "Source"].every((name) => lockedWords.includes(name)), lockedWords.slice(0, 200));
+    check("all three start off", count(locked, ">Off</button>") === 3, String(count(locked, ">Off</button>")));
+    check("the switches stay visible but disabled", count(locked, "disabled") === 3, String(count(locked, "disabled")));
+    check("and a short premium note says who unlocks them", lockedWords.includes("Included with HardlySyncing"));
+
+    reader.profile = { kind: "local", slug: "local0000", label: "On this device", session: null };
+    reader.subscriptions = [{ id: "feed/1", title: "A", url: "https://a.test/rss", category: { id: "user/-/label/Art", label: "Art" } }];
+    const upgrade = section(draw(), "Features");
+    check("the locked note points at Device sync's upgrade where it is drawn", /Upgrade in Device sync<\/button>/.test(upgrade));
+    reader.profile = null;
+    reader.subscriptions = [];
+
+    reader.paid = true;
+    const unlocked = section(draw(), "Features");
+    check("an entitled reader gets live switches", count(unlocked, "disabled") === 0, String(count(unlocked, "disabled")));
+    features.set("buzz", true);
+    const switched = section(draw(), "Features");
+    check("turning one on is reflected as on and pressed", /aria-pressed="true"/.test(switched) && switched.includes(">On</button>"));
+    features.set("buzz", false);
+    reader.paid = false;
+  }
+
+  // -------------------------------------------------------------------------
   // A phone's answer: the rows that only make sense on a phone are the same ones
   // the popover draws, and they are still gated to a phone.
   // -------------------------------------------------------------------------
@@ -493,7 +533,7 @@ try {
     // every row in them is one the app already had — the same slider, the same
     // `reading` writes.
     const sectionsOn = (body) => (body.match(/<details[^>]*class="sec/g) ?? []).length;
-    check("a phone is offered both sections its chrome gives up", sectionsOn(phone) === 12, String(sectionsOn(phone)));
+    check("a phone is offered both sections its chrome gives up", sectionsOn(phone) === 13, String(sectionsOn(phone)));
 
     const feeds = section(phone, "Feeds");
     check(

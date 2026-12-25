@@ -17,6 +17,7 @@
   import VideosList from "../components/VideosList.svelte";
   import { buzz } from "../state/buzz.svelte";
   import { videos } from "../state/videos.svelte";
+  import { features } from "../state/features.svelte";
   import PaneGutter from "../components/PaneGutter.svelte";
   import PhoneHeader from "../components/PhoneHeader.svelte";
   import ReaderPane from "../components/ReaderPane.svelte";
@@ -332,6 +333,7 @@
     layout.reload();
     chrome.load();
     reading.load();
+    features.load();
     // Text this device keeps: the two choices are a device key, and the cache is
     // pointed at whichever library is open — a local one, or none for a reader
     // whose articles live on a server. Bound before the reader starts, so the

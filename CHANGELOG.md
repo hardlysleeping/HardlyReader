@@ -4,6 +4,25 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.54] — 2026-12-25
+
+### Added
+
+- **Optional sidebar features in Settings.** Features now sits near the top of
+  Settings with switches for Buzz, Videos and Source. All three are off by
+  default and add their sidebar row only when switched on and HardlySyncing is
+  active; without it the switches stay visible but locked, with a note and a
+  link to Device sync when offered. Choices follow the reader's account
+  preferences when signed in and synced.
+
+### Changed
+
+- **The phone header's back control is an icon.** The back step is now a
+  bordered squircle holding a left chevron, with its destination kept in the
+  accessible label and tooltip.
+- **The phone header's service wordmark is larger**, raised to 17px on both the
+  plain and button variants.
+
 ## [0.6.53] — 2026-12-25
 
 ### Added

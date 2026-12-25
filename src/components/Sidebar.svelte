@@ -39,6 +39,7 @@
   import { chrome } from "../state/chrome.svelte";
   import { buzz } from "../state/buzz.svelte";
   import { videos } from "../state/videos.svelte";
+  import { features } from "../state/features.svelte";
   import { icons } from "../state/icons.svelte";
   import Glyph from "./Glyph.svelte";
   import { topics } from "../state/topics.svelte";
@@ -137,6 +138,11 @@
   let sourcesOpen = $state(false);
   let expandedSources = $state<Record<string, boolean>>({});
   let lastSourceTap = { key: "", at: 0 };
+
+  /** The three optional rows: drawn only when switched on and paid for. */
+  const buzzEnabled = $derived(features.shown("buzz", reader.paid));
+  const sourceEnabled = $derived(features.shown("source", reader.paid));
+  const videosEnabled = $derived(features.shown("videos", reader.paid));
 
   /** The same hits under the categories they live in. */
   const hitGroups = $derived(groupHits(search.query, hits, groups));
@@ -976,6 +982,36 @@
    */
   let treeBeforeUnfold: number | null = null;
 
+  /**
+   * A feature switched off or a subscription lapsed leaves no surface behind.
+   *
+   * The sidebar rows disappear with the switch, but Buzz, Videos and an open
+   * Source section own state outside the tree; closing them here means the next
+   * posts pane never shows a feature the reader cannot find in Settings.
+   */
+  $effect(() => {
+    if (!buzzEnabled) {
+      if (buzz.active || buzz.sectionOpen) buzz.close();
+      expandedBuzzTopic = null;
+    }
+    if (!videosEnabled && videos.active) videos.close();
+    if (!sourceEnabled) {
+      if (reader.expandedFeedId !== null && isSourceStream(reader.expandedFeedId)) {
+        reader.setExpandedFeed(null);
+        treeBeforeUnfold = null;
+      }
+      if (isSourceStream(focused.activeStream)) {
+        if (layout.device === "phone") mobileNav.show(2);
+        void focused.openStream(READING_LIST, "Reading list");
+      }
+      if (reader !== focused && isSourceStream(reader.activeStream)) {
+        void reader.openStream(READING_LIST, "Reading list");
+      }
+      sourcesOpen = false;
+      expandedSources = {};
+    }
+  });
+
   function rememberTreePlace(): void {
     if (inlinePosts && feedTree !== null && treeBeforeUnfold === null) {
       treeBeforeUnfold = feedTree.scrollTop;
@@ -1812,6 +1848,7 @@
   {/if}
 
   {#if reader.isAccountGroupOpen(reader.profile?.slug ?? "")}
+  {#if buzzEnabled}
   <!-- Buzz sits above Reading list because it is the wider view: the stories
        several feeds are carrying, before you pick a feed. Pressing it opens the
        section; pressing it again shuts it, and nothing else on the row moves. -->
@@ -1986,7 +2023,9 @@
       {/if}
     {/if}
   </div>
+  {/if}
 
+  {#if sourceEnabled}
   <!-- Source sits under Buzz: every visible feed grouped by the site it comes
        from, most feeds first. Its rows behave like categories and feeds — a click
        unfolds, a double click opens every feed in the source, and a feed row
@@ -2092,7 +2131,9 @@
       {/each}
     {/if}
   </div>
+  {/if}
 
+  {#if videosEnabled}
   <!-- Videos sits beside Buzz and above Reading list: one list of the posts
        carrying a direct clip across every visible feed. Pressing it toggles the
        list; opening it shuts Buzz, since both own the posts pane. -->
@@ -2113,6 +2154,7 @@
       {/if}
     </button>
   </div>
+  {/if}
 
   <div class="section">
     <button
