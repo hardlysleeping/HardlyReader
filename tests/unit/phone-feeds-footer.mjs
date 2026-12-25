@@ -208,9 +208,10 @@ const app = read("src/app.css");
   check("the list the sheet draws is the filtered one", /\{#each sections as section \(section\.id\)\}/.test(panel));
   check(
     "it starts folded, like every section but Accounts",
-    // `extensions` sits between them because the section belongs with Accounts: both are about
-    // the server this reader signed in to, and both are hidden from a library on the device.
-    /accounts: true,\s*extensions: false,\s*account: false,\s*messages: false,\s*feeds: false,/.test(panel),
+    // `features` sits directly after Accounts and `extensions` follows it because Extensions
+    // belongs with Accounts: both are about the server this reader signed in to, and both are
+    // hidden from a library on the device. Every other section starts folded.
+    /accounts: true,\s*features: false,\s*extensions: false,\s*account: false,\s*messages: false,\s*feeds: false,/.test(panel),
   );
 
   const body = panel.slice(panel.indexOf('section.id === "feeds"'), panel.indexOf('section.id === "reading"'));
