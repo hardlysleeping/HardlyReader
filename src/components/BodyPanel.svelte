@@ -27,8 +27,10 @@
     PICTURE_KEEP_TITLES,
     describePictures,
   } from "../lib/images";
+  import { AGE_CHOICES_DAYS, ageDaysWords } from "../lib/retention";
   import { bodies } from "../state/bodies.svelte";
   import { pictures } from "../state/pictures.svelte";
+  import { retention } from "../state/retention.svelte";
 
   /** Bytes, as the three buttons name them. */
   const MIB = 1024 * 1024;
@@ -54,6 +56,12 @@
   }));
 
   const pictureBudgets = PICTURE_BUDGET_CHOICES_MB;
+
+  /** "Never", "7 days", "30 days", "90 days", "1 year" — one list for both ages. */
+  const ageChoices = AGE_CHOICES_DAYS.map((days) => ({
+    days,
+    label: ageDaysWords(days, "Never"),
+  }));
 
   /** "12 articles, 1.2 MB of 24 MB" — or that nothing is kept yet. */
   const keptText = $derived(
@@ -104,6 +112,27 @@
 
 <p class="hint" role="status">{keptText}</p>
 
+<div class="row">
+  <span class="key">Forget old text</span>
+  <div class="seg" role="group" aria-label="When saved article text is cleared from this device">
+    {#each ageChoices as choice (choice.days)}
+      <button
+        class="segbtn"
+        class:on={bodies.maxAgeDays === choice.days}
+        aria-pressed={bodies.maxAgeDays === choice.days}
+        title={choice.days === 0
+          ? "Keep saved text until the space is needed"
+          : `Clear saved text fetched more than ${ageDaysWords(choice.days, "never")} ago`}
+        onclick={() => bodies.setMaxAgeDays(choice.days)}>{choice.label}</button>
+    {/each}
+  </div>
+</div>
+
+<p class="hint">
+  Never is the default: saved text stays until the space ceiling needs it. Picking
+  an age clears older copies at the next refresh, even when there is room.
+</p>
+
 {#if bodies.note}
   <p class="hint" role="status">{bodies.note}</p>
 {/if}
@@ -152,6 +181,59 @@
 
 {#if pictures.note}
   <p class="hint" role="status">{pictures.note}</p>
+{/if}
+
+<!-- The library's own index: the posts the list reads from, separate from the
+     saved copy of the article. Nothing is forgotten by default — a fresh device
+     keeps everything — and a star always survives either choice. -->
+<p class="hint">
+  <strong>Posts on this device.</strong> The feed list and the post list are read
+  from an index kept on this device. Nothing is forgotten unless you choose one
+  of the two rules below; a starred post is never forgotten.
+</p>
+
+<div class="row">
+  <span class="key">Read posts</span>
+  <div class="seg" role="group" aria-label="When this device forgets posts you have read">
+    <button
+      class="segbtn"
+      class:on={!retention.dropRead}
+      aria-pressed={!retention.dropRead}
+      title="Keep a post after it has been marked read"
+      onclick={() => retention.setDropRead(false)}>Keep</button>
+    <button
+      class="segbtn"
+      class:on={retention.dropRead}
+      aria-pressed={retention.dropRead}
+      title="Forget a post once it has been marked read, keeping starred posts"
+      onclick={() => retention.setDropRead(true)}>After read</button>
+  </div>
+</div>
+
+<div class="row">
+  <span class="key">Old posts</span>
+  <div class="seg" role="group" aria-label="When old posts are forgotten from this device">
+    {#each ageChoices as choice (choice.days)}
+      <button
+        class="segbtn"
+        class:on={retention.maxAgeDays === choice.days}
+        aria-pressed={retention.maxAgeDays === choice.days}
+        title={choice.days === 0
+          ? "Keep every post"
+          : `Forget posts published more than ${ageDaysWords(choice.days, "never")} ago`}
+        onclick={() => retention.setMaxAgeDays(choice.days)}>{choice.label}</button>
+    {/each}
+  </div>
+</div>
+
+<p class="hint">
+  The two rules are applied when this device refreshes its feeds, and when you
+  pick one here. A forgotten post stays forgotten: the next poll does not bring
+  it back as new.
+</p>
+
+{#if retention.note}
+  <p class="hint" role="status">{retention.note}</p>
 {/if}
 
 <p class="hint">

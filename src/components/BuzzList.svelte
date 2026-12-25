@@ -12,9 +12,12 @@
  * what you read in the row is something a feed actually published.
  */
 
+import BuzzCoverage from "./BuzzCoverage.svelte";
 import { buzz } from "../state/buzz.svelte";
 import { layout } from "../state/layout.svelte";
 import { mobileNav } from "../state/mobile-nav.svelte";
+
+let { nested = false }: { nested?: boolean } = $props();
 
 /** "just now", "40m", "6h", "3d" — coarse on purpose: this is age, not a clock. */
 function ageOf(at: number, now: number = Date.now()): string {
@@ -29,14 +32,16 @@ function ageOf(at: number, now: number = Date.now()): string {
 
 </script>
 
-<section class="buzz" data-pane="posts" aria-label="Buzz">
-  <header class="head">
-    <h1>Buzz</h1>
-    {#if buzz.topic !== null}
-      <span class="where">{buzz.topic.name}</span>
-    {/if}
-    <span class="count">{buzz.count} {buzz.count === 1 ? "story" : "stories"}</span>
-  </header>
+<section class="buzz" class:nested data-pane="posts" aria-label="Buzz">
+  {#if !nested}
+    <header class="head">
+      <h1>Buzz</h1>
+      {#if buzz.topic !== null}
+        <span class="where">{buzz.topic.name}</span>
+      {/if}
+      <span class="count">{buzz.count} {buzz.count === 1 ? "story" : "stories"}</span>
+    </header>
+  {/if}
 
   <div class="items" data-scroll-axis="y">
     {#if buzz.loading && buzz.stories.length === 0}
@@ -68,7 +73,7 @@ function ageOf(at: number, now: number = Date.now()): string {
             aria-expanded={open}
             onclick={() => {
               buzz.select(open ? null : story.id);
-              if (!open && layout.device === "phone") mobileNav.show(3);
+              if (!nested && !open && layout.device === "phone") mobileNav.show(3);
             }}
           >
             <span class="title">{story.title}</span>
@@ -80,6 +85,9 @@ function ageOf(at: number, now: number = Date.now()): string {
               · {ageOf(story.newest)}
             </span>
           </button>
+          {#if nested && open}
+            <BuzzCoverage nested />
+          {/if}
         </div>
       {/each}
     {/if}
@@ -93,6 +101,20 @@ function ageOf(at: number, now: number = Date.now()): string {
     height: 100%;
     min-width: 0;
     background: var(--bg);
+  }
+
+  .buzz.nested {
+    height: auto;
+    background: none;
+  }
+
+  .buzz.nested .items {
+    overflow: visible;
+    padding: 0;
+  }
+
+  .buzz.nested .line {
+    padding-left: 34px;
   }
 
   .head {

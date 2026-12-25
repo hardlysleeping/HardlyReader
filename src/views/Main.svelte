@@ -39,6 +39,7 @@
   import { reading } from "../state/reading.svelte";
   import { bodies } from "../state/bodies.svelte";
   import { pictures } from "../state/pictures.svelte";
+  import { retention } from "../state/retention.svelte";
   import { reader } from "../state/reader.svelte";
   import { split } from "../state/split.svelte";
   import { localStoreOf, type ReaderProfile } from "../api/profile";
@@ -342,6 +343,13 @@
     // is drawn from the publisher exactly as it was before this existed.
     pictures.load();
     pictures.bind(localStoreOf(profile));
+    // Posts this device forgets: the retention choice is a device key, and the
+    // pass only runs against a local library. The post open in a pane is kept
+    // through the pass so turning a rule on cannot blank what is on screen.
+    retention.load();
+    retention.bind(localStoreOf(profile), () =>
+      reader.selectedId === null ? [] : [reader.selectedId],
+    );
     // The account's copy of the remembered settings, read once behind the first
     // paint. It is started here rather than in `reader.start` because it spans
     // stores the reader does not own — the theme, the cards, the search toggle —
@@ -1158,9 +1166,9 @@
     stepBack();
   }
 
-  /** Left-swipe: onward, into the first post of what is open. */
+  /** Left-swipe: onward, back into the post just left or the first post of what is open. */
   function gestureForward(): void {
-    if (focused.selectedId === null) void focused.enter();
+    if (focused.selectedId === null) void focused.reenter();
   }
 
   /** The hamburger is the one-column way back to the feeds. */

@@ -274,16 +274,20 @@
   const pullWords = $derived(pullLabels(chrome.gestures.pull));
 
   /** A click within a moment of a swipe is the end of that swipe, not a tap. */
-  function openedByTap(item: StreamItem): void {
+  function openedByTap(item: StreamItem, event?: MouseEvent): void {
     if (Date.now() - swipeAt < 400) return;
     if (gridPressHeld) {
       gridPressHeld = false;
       return;
     }
-    // A grid tile is a square crop of a picture, so a tap asks for the picture:
-    // the post is still one long press away, and that is the only view where a
-    // tap means something else.
-    if (view === "grid" && openPictures(item)) return;
+    // A grid tile is a picture over its words: the picture opens the viewer,
+    // while the title and body under it open the post. A tap anywhere outside
+    // the picture (and a keyboard press, which has no picture target) opens
+    // the post, so the words always mean the article.
+    if (view === "grid" && event) {
+      const target = event.target instanceof Element ? event.target.closest(".lead") : null;
+      if (target !== null && openPictures(item)) return;
+    }
     open(item);
   }
 
@@ -1829,15 +1833,18 @@
         {#if canFitWindow()}
           <!-- Only where a window can be asked for a size: a browser tab and a
                phone cannot, and a control that is drawn where it cannot act reads
-               as a control that is broken. -->
-          <div class="sizer" role="group" aria-label="Cards">
-            <button
-              class="sizebtn fit"
-              aria-label="Fit the window to the comic"
-              title="Fit the window to the comic: the whole picture, at its own shape"
-              onclick={() => void fitToComic()}
-            >fit</button>
-          </div>
+               as a control that is broken. A phone still carries Tauri's
+               internals, so the device has to rule it out too. -->
+          {#if layout.device !== "phone"}
+            <div class="sizer" role="group" aria-label="Cards">
+              <button
+                class="sizebtn fit"
+                aria-label="Fit the window to the comic"
+                title="Fit the window to the comic: the whole picture, at its own shape"
+                onclick={() => void fitToComic()}
+              >fit</button>
+            </div>
+          {/if}
         {/if}
       {/if}
       <!-- One switch per question, not a pair of pills each. A press walks the
@@ -1894,6 +1901,28 @@
           {:else}
             <svg viewBox="0 0 16 16" aria-hidden="true"
               ><path d="M8 1.9l1.9 3.9 4.3.6-3.1 3 .7 4.3L8 11.7 4.2 13.7l.7-4.3-3.1-3 4.3-.6z" /></svg
+            >
+          {/if}
+        </button>
+        <button
+          class="filter sort"
+          class:on={reading.reverseOrder}
+          aria-pressed={reading.reverseOrder}
+          aria-label={reading.reverseOrder
+            ? "Showing oldest posts first"
+            : "Showing newest posts first"}
+          title={reading.reverseOrder
+            ? "Oldest first — press for newest first"
+            : "Newest first — press for oldest first"}
+          onclick={() => reading.toggleReverseOrder()}
+        >
+          {#if reading.reverseOrder}
+            <svg viewBox="0 0 16 16" aria-hidden="true"
+              ><path d="M8 13V3M4.5 6.5L8 3l3.5 3.5" /></svg
+            >
+          {:else}
+            <svg viewBox="0 0 16 16" aria-hidden="true"
+              ><path d="M8 3v10M4.5 9.5L8 13l3.5-3.5" /></svg
             >
           {/if}
         </button>
@@ -1992,7 +2021,7 @@
       >
         <button
           class="item"
-          onclick={() => openedByTap(item)}
+          onclick={(event) => openedByTap(item, event)}
           onpointerdown={(event) => onTilePointerDown(event, item)}
           onpointermove={onTilePointerMove}
           onpointerup={onTilePointerUp}

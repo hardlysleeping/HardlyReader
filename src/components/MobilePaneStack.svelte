@@ -267,8 +267,11 @@
       if (!stepOut()) nav.openPrevious();
       return;
     }
-    // Leftwards pushes an open pane back out and leaves the article alone.
-    nav.closeOverlay();
+    // Leftwards pushes an open overlay back out to what it covered; with no
+    // overlay it is the mirror of the back swipe and re-enters the article just
+    // left (or the first post), so posts → article answers a left swipe too.
+    if (nav.closeOverlay()) return;
+    if (reader.selectedId === null) void reader.reenter();
   }
 
   /** The panes, in the order the layout numbers them. */

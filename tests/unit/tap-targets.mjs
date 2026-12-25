@@ -172,7 +172,7 @@ const phoneHeader = read("src/components/PhoneHeader.svelte");
   check(
     "the phone bar's Sync gets the box from the bar rule",
     /class="sync"/.test(phoneHeader) &&
-      /html\[data-device="phone"\] \.phone-header :is\(\.step, \.more, \.sync\) \{[^}]*--tap44-w: 44px/.test(app),
+      /html\[data-device="phone"\] \.phone-header :is\(\.step, \.more, \.sync, \.toggle\) \{[^}]*--tap44-w: 44px/.test(app),
   );
   // There is no second strip any more: the stack's own 42px bar over a slid
   // pane is gone (its state is one the phone bar names), so the stack carries no
@@ -210,12 +210,12 @@ const phoneHeader = read("src/components/PhoneHeader.svelte");
   check(
     "the phone's ••• is in the bar rule too",
     /class="more"/.test(phoneHeader) &&
-      /html\[data-device="phone"\] \.phone-header :is\(\.step, \.more, \.sync\)::after \{/.test(app),
+      /html\[data-device="phone"\] \.phone-header :is\(\.step, \.more, \.sync, \.toggle\)::after \{/.test(app),
   );
   check(
     "and every box in that bar stops at the bar's 36px, not at the panes",
     /--tap44-h: 40px/.test(
-      ruleBody(app, 'html[data-device="phone"] .phone-header :is(.step, .more, .sync)', "app.css"),
+      ruleBody(app, 'html[data-device="phone"] .phone-header :is(.step, .more, .sync, .toggle)', "app.css"),
     ),
   );
   check(
@@ -446,7 +446,7 @@ function noOverlaps(label, controls) {
     // The bar's own Sync is `PhoneHeader`'s now; the cap lives in the one rule
     // that names the bar's three controls, so a 44px box cannot reach the panes.
     /--tap44-h: 40px/.test(
-      ruleBody(app, 'html[data-device="phone"] .phone-header :is(.step, .more, .sync)', "app.css"),
+      ruleBody(app, 'html[data-device="phone"] .phone-header :is(.step, .more, .sync, .toggle)', "app.css"),
     ),
   );
 

@@ -89,6 +89,7 @@ import {
 import { AccountRegistry } from "../api/registry";
 import { AccountAggregate, splitId, type AccountFailure } from "../api/aggregate";
 import { countFeeds, groupFeedList, type FeedGroup } from "../lib/feed-groups";
+import { feedsOfSource, isSourceStream } from "../lib/sources";
 import { readingListOrder } from "../lib/reading-list";
 import { readAccountValue, writeAccountValue, type AccountIdentity } from "../lib/account-key";
 import {
@@ -268,6 +269,15 @@ type MenuTarget =
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** A post's time in milliseconds, whichever field the feed filled in. */
+function timestampOf(item: StreamItem): number {
+  if (item.timestampUsec !== undefined) {
+    const usec = Number(item.timestampUsec);
+    if (Number.isFinite(usec)) return usec / 1000;
+  }
+  return (item.published ?? 0) * 1000;
 }
 
 /** Labels on an item that correspond to a category stream. */
@@ -1105,8 +1115,11 @@ export class ReaderState {
    */
   get listItems(): StreamItem[] {
     const base = filterByAuthor(filterItems(this.items, reading.articleFilter), this.authorFilter);
-    if (this.activeStream !== READING_LIST) return base;
-    return readingListOrder(base.filter((item) => this.readingListShows(item)));
+    const ordered =
+      this.activeStream !== READING_LIST
+        ? base
+        : readingListOrder(base.filter((item) => this.readingListShows(item)));
+    return reading.reverseOrder ? [...ordered].reverse() : ordered;
   }
 
   /**
@@ -1117,15 +1130,22 @@ export class ReaderState {
    * them or the two views would answer differently about the same list.
    */
   get listSections(): { key: string; label: string; items: StreamItem[] }[] {
-    if (this.activeStream !== READING_LIST) return this.mergedSections;
-    return this.mergedSections
-      .map((section) => ({
-        ...section,
-        items: readingListOrder(section.items.filter((item) => this.readingListShows(item))),
-      }))
-      // An account whose every feed is hidden out of the sidebar is not a part
-      // of this list; a heading with nothing under it would say it was.
-      .filter((section, index) => section.items.length > 0 || this.mergedSections[index].items.length === 0);
+    const sections =
+      this.activeStream !== READING_LIST
+        ? this.mergedSections
+        : this.mergedSections
+            .map((section) => ({
+              ...section,
+              items: readingListOrder(section.items.filter((item) => this.readingListShows(item))),
+            }))
+            // An account whose every feed is hidden out of the sidebar is not a part
+            // of this list; a heading with nothing under it would say it was.
+            .filter(
+              (section, index) =>
+                section.items.length > 0 || this.mergedSections[index].items.length === 0,
+            );
+    if (!reading.reverseOrder) return sections;
+    return sections.map((section) => ({ ...section, items: [...section.items].reverse() }));
   }
 
   /**
@@ -1186,6 +1206,8 @@ export class ReaderState {
   activeStream = $state(READING_LIST);
   activeTitle = $state("Reading list");
   selectedId = $state<string | null>(null);
+  /** The post closed last, so a left swipe can re-enter it rather than the top. */
+  private lastClosedId: string | null = null;
 
   loadingList = $state(false);
   loadingMore = $state(false);
@@ -3147,6 +3169,10 @@ export class ReaderState {
    * already the server's answer for what is left in it.
    */
   countFor(id: string): number {
+    if (isSourceStream(id)) {
+      const feeds = feedsOfSource(this.categories.flatMap((category) => category.feeds), id);
+      return feeds.reduce((sum, feed) => sum + this.countFor(feed.id), 0);
+    }
     const base = this.counts.get(id) ?? 0;
     const records = removal.records;
     if (records.length === 0 || this.counts.size === 0) return base;
@@ -4271,7 +4297,7 @@ export class ReaderState {
   private rememberStream(stream: string, items: StreamItem[], continuation: string | undefined): void {
     // A merged page is several accounts' rows under one stream id; remembering it
     // would hand the next launch one account's cache entry holding everybody's posts.
-    if (this.mergesStream(stream)) return;
+    if (this.mergesStream(stream) || isSourceStream(stream)) return;
     this.streamCache.set(stream, items, continuation);
     const key = this.diskKey(`stream:${stream}`);
     const prefix = this.diskKey("stream:");
@@ -4310,7 +4336,9 @@ export class ReaderState {
 
   /** Keeps the cache in step after a local edit (read, star, page load). */
   private cacheActiveStream(): void {
-    if (this.activeStream !== "") this.rememberStream(this.activeStream, this.items, this.continuation);
+    if (this.activeStream !== "" && !isSourceStream(this.activeStream)) {
+      this.rememberStream(this.activeStream, this.items, this.continuation);
+    }
   }
 
   /**
@@ -4323,6 +4351,7 @@ export class ReaderState {
   prefetchStream(streamId: string): void {
     const session = this.session;
     if (session === null || streamId === "" || streamId === this.activeStream) return;
+    if (isSourceStream(streamId)) return;
     if (this.streamCache.fresh(streamId) !== undefined) return;
     if (this.prefetches.has(streamId)) return;
     const controller = this.loads.startPrefetch(streamId);
@@ -4707,6 +4736,88 @@ export class ReaderState {
     }
   }
 
+  /**
+   * One page from every feed in a source, newest first.
+   *
+   * A source is not a FreshRSS stream: GReader can ask for one feed or one
+   * label, never for "every feed on this site". The page is therefore composed
+   * here from each visible feed's own newest posts, merged and ordered by the
+   * post's timestamp. A source with a few hundred feeds is queried a few at a
+   * time so opening it does not fire every request at once, and a feed that
+   * fails is skipped rather than hiding the rest. There is no single cursor to
+   * page with, so the combined page is one page; the reader can still open any
+   * of its feeds for that feed's own history.
+   */
+  private async loadSourceStream(stream: string, load: StreamLoad): Promise<void> {
+    this.mergedSections = [];
+    this.mergedCursors = {};
+    this.loadingList = this.items.length === 0;
+    this.error = null;
+    const started = performance.now();
+    const visible = this.categories.flatMap((category) => category.feeds);
+    const feeds = feedsOfSource(visible, stream);
+    if (feeds.length === 0) {
+      this.items = [];
+      this.continuation = undefined;
+      this.loadingList = false;
+      this.loads.settle(load);
+      return;
+    }
+    const signal = load.controller.signal;
+    const perFeed = 15;
+    const workers = Math.min(8, feeds.length);
+    const pages: StreamItem[][] = [];
+    const failures: unknown[] = [];
+    let next = 0;
+    const work = async (): Promise<void> => {
+      while (next < feeds.length) {
+        if (signal.aborted) return;
+        const feed = feeds[next++];
+        if (feed === undefined) return;
+        try {
+          const page = await this.source().stream(feed.id, { count: perFeed, signal });
+          pages.push(page.items);
+        } catch (error) {
+          if (aborted(error)) return;
+          failures.push(error);
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: workers }, () => work()));
+      if (!this.loads.current(load) || this.activeStream !== stream) return;
+      if (pages.length === 0) {
+        const last = failures[failures.length - 1];
+        throw last instanceof Error ? last : new Error("No feed in this source answered.");
+      }
+      const seen = new Set<string>();
+      const merged: StreamItem[] = [];
+      for (const items of pages) {
+        for (const item of items) {
+          if (seen.has(item.id)) continue;
+          seen.add(item.id);
+          merged.push(item);
+        }
+      }
+      merged.sort((a, b) => timestampOf(b) - timestampOf(a));
+      this.lastStreamSource = "network";
+      this.lastStreamMs = Math.round(performance.now() - started);
+      this.items = merged.slice(0, PAGE_SIZE);
+      this.continuation = undefined;
+      this.measurePaint("network");
+      this.reportSwitch();
+    } catch (error) {
+      if (!this.loads.current(load) || this.activeStream !== stream || aborted(error)) return;
+      this.error = message(error);
+      this.items = [];
+      this.continuation = undefined;
+    } finally {
+      const current = this.loads.current(load);
+      this.loads.settle(load);
+      if (current && this.activeStream === stream) this.loadingList = false;
+    }
+  }
+
   async reloadStream(
     options: { force?: boolean; report?: SyncReport } = {},
   ): Promise<void> {
@@ -4717,6 +4828,17 @@ export class ReaderState {
     if (this.mergesStream(stream)) {
       const load = this.loads.begin(stream);
       await this.loadMergedStream(stream, load);
+      return;
+    }
+    // A source is composed from its feeds for the same reason: there is no one
+    // server stream id behind it to ask for or cache under.
+    if (isSourceStream(stream)) {
+      if (this.items.length > 0) {
+        this.items = [];
+        this.continuation = undefined;
+      }
+      const load = this.loads.begin(stream);
+      await this.loadSourceStream(stream, load);
       return;
     }
     this.mergedSections = [];
@@ -5007,6 +5129,25 @@ export class ReaderState {
     if (this.selectedId !== null) return;
     const item = this.listItems[0];
     if (item) this.select(item);
+  }
+
+  /**
+   * Left-swipe forward: re-enter the post just left, or the first post.
+   *
+   * `enter()` is the keyboard's "first post" and stays that; the phone's
+   * forward swipe is the mirror of the back swipe that closed an article, so it
+   * lands on the post that was open when it still belongs to the list on
+   * screen. A post that has left the list (read filter, feed switch) falls back
+   * to the first, never to nothing.
+   */
+  async reenter(): Promise<void> {
+    if (this.selectedId !== null) return;
+    const last = this.lastClosedId === null ? undefined : this.listItems.find((item) => item.id === this.lastClosedId);
+    if (last) {
+      this.select(last);
+      return;
+    }
+    await this.enter();
   }
 
   /** Left: out of the article and back to the posts. */
@@ -5366,6 +5507,7 @@ export class ReaderState {
   }
 
   closeReader(): void {
+    if (this.selectedId !== null) this.lastClosedId = this.selectedId;
     this.selectedId = null;
     this.savePlace();
     this.clearDwell();

@@ -44,6 +44,7 @@ import type { EntryRow, FeedRow } from "./schema";
 import type { EntryQuery, LocalStore } from "./store";
 import type { MoveFeedRequest, ReaderBackend, SubscribeRequest } from "../backend";
 import { LOCAL_CAPABILITIES, type Capabilities } from "../../lib/capabilities";
+import { readEntryRetention } from "../../lib/retention";
 
 const FEED_PREFIX = "feed/";
 const LABEL_PREFIX = "user/-/label/";
@@ -184,12 +185,24 @@ export class LocalBackend implements ReaderBackend {
    * taking the whole wake down.
    */
   async fetchNew(options: { wake?: WakeReason; signal?: AbortSignal } = {}): Promise<RefreshReport> {
-    return refreshDueFeeds({
+    const report = await refreshDueFeeds({
       store: this.store,
       fetch: this.fetcher,
       wake: options.wake ?? "manual",
       ...(options.signal === undefined ? {} : { signal: options.signal }),
     });
+    // Retention runs after the poll, never before: the new articles are in and
+    // their read marks are on disk, so the pass sees the library as it now is.
+    // A post it forgets gets a grave, so a feed still listing it on the next
+    // wake cannot return it as new.
+    try {
+      const policy = readEntryRetention();
+      if (policy.dropRead || policy.maxAgeDays > 0) await this.store.pruneEntries(policy);
+    } catch {
+      // Maintenance is not the refresh: a pass that could not run leaves the
+      // library as it was and is retried on the next wake.
+    }
+    return report;
   }
 
   /**

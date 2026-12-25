@@ -284,7 +284,15 @@ check(
   "in from the left is the one back step, not its own",
   /if \(dx > 0\) \{\s*if \(!stepOut\(\)\) nav\.openPrevious\(\);/.test(stackSrc),
 );
-check("and back out closes an overlay", /nav\.closeOverlay\(\);/.test(stackSrc));
+check("and back out closes an overlay", /if \(nav\.closeOverlay\(\)\) return;/.test(stackSrc));
+check(
+  "a left swipe on the stack re-enters the post just left when no overlay is in front",
+  /if \(nav\.closeOverlay\(\)\) return;\s*if \(reader\.selectedId === null\) void reader\.reenter\(\);/.test(stackSrc),
+);
+check(
+  "and the one-pane walk's left swipe is the same re-entry",
+  /function gestureForward\(\): void \{\s*if \(focused\.selectedId === null\) void focused\.reenter\(\);/.test(main),
+);
 
 // One strip: the stack used to draw a 42px bar of its own over a slid pane.
 // That state is a depth the phone bar can name, so the strip is gone.

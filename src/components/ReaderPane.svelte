@@ -50,8 +50,10 @@
   import { shareArticle } from "../lib/share";
   import { canSavePhotos, saveNote, savePhoto } from "../lib/photos";
   import { layout } from "../state/layout.svelte";
+  import { mobileNav, slidesInPortrait } from "../state/mobile-nav.svelte";
   import { reader, type ReaderState } from "../state/reader.svelte";
   import { reading } from "../state/reading.svelte";
+  import { articleSwitch } from "../state/article-switch.svelte";
 
   /**
    * How long "Link copied" stays in the byline: long enough to read once, short
@@ -1051,6 +1053,39 @@
     else ledger.remember(id, next);
   }
 
+  /**
+   * Whether the phone's top bar is drawing the per-article switch.
+   *
+   * The phone header shows the switch beside the article title, where a thumb
+   * reaches first instead of at the end of the bottom toolbar. The pane reports
+   * the same state and the same toggle to that bar so both surfaces stay one
+   * operation; when the bar has it, the bottom toolbar drops its copy rather
+   * than showing the same control twice on one screen.
+   */
+  const phoneArticleHeader = $derived(
+    layout.device === "phone" &&
+      (slidesInPortrait({
+        device: layout.device,
+        portrait: layout.upright,
+        mode: layout.mobilePortraitMode,
+      })
+        ? mobileNav.showing === 3
+        : layout.mode === 1 && reader.selectedId !== null),
+  );
+
+  $effect(() => {
+    articleSwitch.report({
+      available: item !== null && link !== "" && canExtract(link),
+      showingArticle,
+      fetching,
+      toggle: () => {
+        void toggleReading();
+      },
+    });
+  });
+
+  onDestroy(() => articleSwitch.clear());
+
   /** A picture the feed sent, swapped out when the file is gone. */
   let brokenLeads = new Set<string>();
 
@@ -1240,7 +1275,7 @@
             />{/if}</svg
         >
       </button>
-      {#if link && canExtract(link)}
+      {#if link && canExtract(link) && !phoneArticleHeader}
         <!-- Experimental: one article, fetched on demand. Sat next to "open
              original" because it is the same page, read in here instead. -->
         <button
@@ -1527,7 +1562,7 @@
      covering the picture's middle — the tap that zooms lives there. */
   .zoombar {
     position: absolute;
-    bottom: max(14px, env(safe-area-inset-bottom));
+    bottom: max(14px, calc(var(--safe-bottom, 0px) + 10px));
     left: 12px;
     display: flex;
     align-items: center;
@@ -1573,7 +1608,7 @@
   /* What a save had to say. One line, on the picture, gone on its own. */
   .photonote {
     position: absolute;
-    bottom: calc(max(14px, env(safe-area-inset-bottom)) + 46px);
+    bottom: calc(max(14px, calc(var(--safe-bottom, 0px) + 10px)) + 46px);
     left: 12px;
     margin: 0;
     padding: 5px 10px;
@@ -1585,7 +1620,7 @@
 
   .zoomclose {
     position: absolute;
-    top: max(10px, env(safe-area-inset-top));
+    top: max(10px, var(--safe-top, 0px));
     right: 12px;
     display: flex;
     align-items: center;
@@ -1710,7 +1745,7 @@
     order: 2;
     height: auto;
     min-height: 40px;
-    padding-bottom: max(0px, env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--safe-bottom, 0px) + 4px);
     border-top: 1px solid var(--edge-soft);
     border-bottom: 0;
   }
@@ -1768,6 +1803,11 @@
     font: inherit;
     font-size: 13px;
     cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 120ms ease,
+      background-color 120ms ease,
+      transform 80ms ease;
   }
 
   .icon:hover {
@@ -1775,16 +1815,33 @@
     color: var(--text);
   }
 
+  /* A tap answers the finger: the seat fills and gives under the press, so a
+     control that changes the article says it was hit before the article moves. */
+  .icon:active:not(:disabled) {
+    background: var(--hover);
+    color: var(--text);
+    transform: scale(0.9);
+  }
+
+  .icon:disabled {
+    cursor: default;
+    opacity: 0.55;
+  }
+
   /* A phone keeps the whole row of controls in one line, top or bottom: no
      sideways scroll and nothing dropped. Each button shares the width instead
      of claiming a 34px minimum, so even the fullest bar — back, previous/next,
      pictures, flow, auto-read, star, read, extract, original, lock and the
      flip — fits 390px and narrower. The spacer goes so every control gets its
-     equal share; the height stays a thumb's 34px. */
+     equal share; the row is taller and the gaps wider than the desktop's, so a
+     thumb hits the control it aimed at. */
   :global(html[data-device="phone"]) .toolbar {
-    gap: 1px;
-    padding: 0 4px;
+    height: auto;
+    min-height: 44px;
+    gap: 2px;
+    padding: 2px 4px;
     overflow-x: hidden;
+    touch-action: manipulation;
   }
 
   :global(html[data-device="phone"]) .toolbar .spacer {
@@ -1794,12 +1851,21 @@
   :global(html[data-device="phone"]) .toolbar .icon {
     flex: 1 1 0;
     min-width: 0;
-    height: 34px;
+    height: 40px;
     padding: 0 2px;
+    touch-action: manipulation;
+  }
+
+  /* Under the article the bar keeps its home-indicator inset, plus the same
+     2px of air it gives the top bar. The phone toolbar rule above sets the
+     side padding; this carries the bottom edge so the last row of controls is
+     never left under the curve. */
+  :global(html[data-device="phone"]) .toolbar.bottom {
+    padding-bottom: calc(var(--safe-bottom, 0px) + 4px);
   }
 
   :global(html[data-device="phone"]) .toolbar .icon:not(.star) {
-    font-size: 15px;
+    font-size: 16px;
   }
 
   :global(html[data-device="phone"]) .toolbar .icon.star {
@@ -1854,6 +1920,13 @@
   }
 
   .flow.on {
+    color: var(--accent-text, #6cb0f5);
+  }
+
+  /* The full-article switch is on when the publisher's text is what is shown:
+     the same accent as the flow button, so a pressed switch reads apart from
+     the quiet glyphs around it. */
+  .full.on {
     color: var(--accent-text, #6cb0f5);
   }
 

@@ -108,14 +108,19 @@ let Panel;
 try {
   buildRunes("src/lib/images.ts");
   buildRunes("src/lib/image-cache.ts");
+  buildRunes("src/lib/retention.ts");
   buildRunes("src/state/bodies.svelte.ts");
   buildRunes("src/state/pictures.svelte.ts");
+  buildRunes("src/state/retention.svelte.ts");
   ({ default: Panel } = await import(await buildComponent("src/components/BodyPanel.svelte")));
 
   const { bodies, showsSavedText } = await import(
     built.get(join(ROOT, "src/state/bodies.svelte.ts"))
   );
   const { pictures } = await import(built.get(join(ROOT, "src/state/pictures.svelte.ts")));
+  const { retention, showsLibraryRetention } = await import(
+    built.get(join(ROOT, "src/state/retention.svelte.ts"))
+  );
 
   const MIB = 1024 * 1024;
   const draw = () => render(Panel).body;
@@ -237,6 +242,39 @@ try {
     check("the clear is reported", text(draw()).includes("Cleared 3 old articles"));
     bodies.note = null;
     check("and takes itself away", !text(draw()).includes("Cleared 3 old articles"));
+  }
+
+  // -------------------------------------------------------------------------
+  // Retention: an age for saved text, and a policy for the posts on this device.
+  // Defaults keep everything; a starred post is never forgotten.
+  // -------------------------------------------------------------------------
+  {
+    check("the library rules are for a device library too", showsLibraryRetention({ kind: "local" }) === true && showsLibraryRetention({ kind: "greader" }) === false && showsLibraryRetention(null) === false);
+    bodies.maxAgeDays = 0;
+    retention.dropRead = false;
+    retention.maxAgeDays = 0;
+    retention.note = null;
+
+    const body = draw();
+    const words = text(body);
+    check("saved text has its own age row", count(body, 'aria-label="When saved article text is cleared from this device"') === 1);
+    check("the library index has its two rows", count(body, 'aria-label="When this device forgets posts you have read"') === 1 && count(body, 'aria-label="When old posts are forgotten from this device"') === 1);
+    check("both age rows offer the same choices", count(body, ">1 year<") === 2 && count(body, ">90 days<") === 2 && count(body, ">30 days<") === 2 && count(body, ">7 days<") === 2);
+    check("never is what a fresh device keeps", pressed(body).filter((word) => word === "Never").length === 2, pressed(body).join(","));
+    check("read posts are kept by default", pressed(body).includes("Keep") && !pressed(body).includes("After read"), pressed(body).join(","));
+    check("and a star is promised to survive", words.includes("a starred post is never forgotten"));
+
+    bodies.maxAgeDays = 30;
+    retention.dropRead = true;
+    retention.maxAgeDays = 90;
+    const chosen = draw();
+    check("an age chosen elsewhere is drawn pressed", pressed(chosen).includes("30 days") && pressed(chosen).includes("90 days"), pressed(chosen).join(","));
+    check("and the read rule shows its choice", pressed(chosen).includes("After read") && !pressed(chosen).includes("Keep"), pressed(chosen).join(","));
+
+    retention.note = "Forgot 2 old posts — already marked read.";
+    check("a retention pass reports what it forgot", text(draw()).includes("Forgot 2 old posts"));
+    retention.note = null;
+    check("and the report goes away", !text(draw()).includes("Forgot 2 old posts"));
   }
 } finally {
   // The tree the suite generated is scratch, like every other harness here.

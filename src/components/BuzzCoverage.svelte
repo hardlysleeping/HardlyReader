@@ -24,20 +24,23 @@
     return `${Math.round(hours / 24)}d`;
   }
 
+  let { nested = false }: { nested?: boolean } = $props();
   const story = $derived(buzz.story);
 </script>
 
 {#if story !== null}
-  <section class="coverage" aria-label={story.title}>
-    <header class="head">
-      <p class="count">
-        {story.sourceCount} {story.sourceCount === 1 ? "feed" : "feeds"} · {ageOf(story.newest)}
-      </p>
-      <h1>{story.title}</h1>
-      {#if buzz.topic !== null}
-        <p class="topic">In {buzz.topic.name}</p>
-      {/if}
-    </header>
+  <section class="coverage" class:nested aria-label={story.title}>
+    {#if !nested}
+      <header class="head">
+        <p class="count">
+          {story.sourceCount} {story.sourceCount === 1 ? "feed" : "feeds"} · {ageOf(story.newest)}
+        </p>
+        <h1>{story.title}</h1>
+        {#if buzz.topic !== null}
+          <p class="topic">In {buzz.topic.name}</p>
+        {/if}
+      </header>
+    {/if}
 
     <div class="lines">
       {#each story.articles as article (article.id)}
@@ -67,6 +70,16 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     background: var(--bg);
+  }
+
+  .coverage.nested {
+    height: auto;
+    overflow: visible;
+    background: color-mix(in srgb, var(--accent) 4%, transparent);
+  }
+
+  .coverage.nested .lines .line {
+    padding-left: 34px;
   }
 
   .head {

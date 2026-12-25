@@ -182,6 +182,22 @@ export const TABLES = {
   },
 
   /**
+   * Posts this device chose to forget, so a later poll does not bring them back.
+   *
+   * A feed keeps listing the same recent posts every time it is polled. If
+   * retention deleted one and nothing remembered that choice, the next wake
+   * would store it again as a brand-new unread post — the opposite of what the
+   * reader asked for. The row is tiny: the id that would come back, which feed
+   * it belonged to (so removing the feed removes its graves too), and when.
+   */
+  pruned_entries: {
+    columns: [
+      { name: "feed", type: "text" },
+      { name: "pruned_at", type: "integer" },
+    ],
+  },
+
+  /**
    * One row per picture this device kept, and one row of its bytes on disk.
    *
    * Two tables rather than one because the budget's question — "how many bytes
@@ -400,6 +416,12 @@ export interface ExtractionRow extends LocalRow {
   text_length?: number | null;
   bytes?: number | null;
   used_at?: number | null;
+}
+
+/** A row of `pruned_entries`: a post retention forgot. */
+export interface PrunedEntryRow extends LocalRow {
+  feed: string | null;
+  pruned_at: number;
 }
 
 /** A row of `images`: one kept picture, and what it costs. */

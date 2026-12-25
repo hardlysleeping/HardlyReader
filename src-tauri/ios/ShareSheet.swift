@@ -84,10 +84,15 @@ private func presentSheet(_ items: [Any]) -> Int32 {
 
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
 
-    // On a phone the sheet is a card and these two lines do nothing. On an iPad
-    // a missing source view is a crash, and the byline the press came from is
-    // not visible from here, so anchor it to the bottom edge of the window.
-    if let popover = controller.popoverPresentationController {
+    // Only an iPad presents this as a popover; on an iPhone it is the system's
+    // own page sheet. Setting a popover anchor on a phone made iPhone's compact
+    // presentation collapse into a small arrow-less popup instead of the normal
+    // sheet. The anchor is still set on iPad, where a missing source view is a
+    // crash — anchored to the bottom edge of the window because the byline the
+    // press came from is not visible from here.
+    if UIDevice.current.userInterfaceIdiom == .pad,
+        let popover = controller.popoverPresentationController
+    {
         popover.sourceView = presenter.view
         popover.sourceRect = CGRect(
             x: presenter.view.bounds.midX,

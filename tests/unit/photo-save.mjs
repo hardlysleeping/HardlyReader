@@ -31,6 +31,7 @@ const swift = read("src-tauri/ios/ShareSheet.swift");
 const lib = read("src-tauri/src/lib.rs");
 const recipe = read("codemagic.yaml");
 const pane = read("src/components/ReaderPane.svelte");
+const viewer = read("src/components/ImageViewer.svelte");
 
 // --- the page's half ---------------------------------------------------------
 check("a browser tab has no photo library", canSavePhotos() === false);
@@ -51,6 +52,30 @@ check("a walk resets the zoom it left behind", /function stepPicture[\s\S]*?zoom
 check("a lazy picture hands over its size when it decodes", pane.includes("measureShot"));
 check("the controls do not close the picture they sit on", pane.includes("event.stopPropagation()"));
 check("the ends of the set do not wrap", pane.includes("if (at < 0 || at >= opened.shots.length) return;"));
+
+// --- the fullscreen viewer's long-press menu ---------------------------------
+check(
+  "a touch long press arms the picture menu",
+  viewer.includes("armsLongPress(event.pointerType)") &&
+    viewer.includes("new LongPressTracker(") &&
+    viewer.includes("chrome.gestures.longPressMs"),
+);
+check(
+  "the press only becomes a menu where a library exists and the picture is http(s)",
+  /function openSaveMenu[\s\S]*?canSavePhotos\(\)[\s\S]*?isExternalHttp\(frame\.url\)/.test(viewer),
+);
+check(
+  "the menu lands below the finger before on-screen clamping",
+  viewer.includes("y: point.y + 12") && viewer.includes("placeMenu("),
+);
+check("the menu clears on a swipe or lift", /function up[\s\S]*?press\?\.cancel\(\)/.test(viewer));
+check(
+  "the menu offers Save to Photos and calls the existing path",
+  viewer.includes('role="menu"') &&
+    viewer.includes("Save to Photos") &&
+    /async function saveFromMenu[\s\S]*?await savePhoto\(showing\.url\)[\s\S]*?saveNote\(outcome\)/.test(viewer),
+);
+check("Escape dismisses the menu before the viewer", /if \(saveMenu !== null\) \{\s*saveMenu = null;\s*return;\s*\}\s*close\(\);/.test(viewer));
 
 // --- the shell's half --------------------------------------------------------
 check("the command is registered", lib.includes("share::save_photo"));

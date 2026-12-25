@@ -116,6 +116,15 @@ class ReadingState {
   starFilter = $state<StarFilter>(STAR_FILTER_DEFAULT);
 
   /**
+   * Whether the posts column reads oldest-first instead of newest-first.
+   *
+   * Off by default: a stream opens on what is new, and the toggle reverses the
+   * loaded list without asking the server for a different one — the same
+   * cached stream and the same place in it.
+   */
+  reverseOrder = $state(false);
+
+  /**
    * The shape of the posts column: regular rows, one-line list, cards or grid.
    *
    * Global and device-local like the rest of reading, because it is how you
@@ -306,6 +315,7 @@ class ReadingState {
     this.articleBar = "bottom";
     this.readFilter = READ_FILTER_DEFAULT;
     this.starFilter = STAR_FILTER_DEFAULT;
+    this.reverseOrder = false;
     this.listView = LIST_VIEW_DEFAULT;
     this.readInPane = false;
     this.rowsEnd = ROW_END_DEFAULT;
@@ -358,6 +368,7 @@ class ReadingState {
       articleBar: this.articleBar,
       readFilter: this.readFilter,
       starFilter: this.starFilter,
+      reverseOrder: this.reverseOrder,
       listView: this.listView,
       readInPane: this.readInPane,
       rowsEnd: this.rowsEnd,
@@ -405,6 +416,7 @@ class ReadingState {
     if (isArticleBarSide(saved.articleBar)) this.articleBar = saved.articleBar;
     if (isReadFilter(saved.readFilter)) this.readFilter = saved.readFilter;
     if (isStarFilter(saved.starFilter)) this.starFilter = saved.starFilter;
+    if (typeof saved.reverseOrder === "boolean") this.reverseOrder = saved.reverseOrder;
     // Before the two switches existed the filters were one of four words. A
     // saved choice still means what it meant — "starred" now sits on the star
     // half — so an upgrade opens on the same list it was left on.
@@ -606,6 +618,11 @@ class ReadingState {
   setStarFilter(filter: StarFilter): void {
     if (!isStarFilter(filter) || this.starFilter === filter) return;
     this.starFilter = filter;
+    this.save();
+  }
+
+  toggleReverseOrder(): void {
+    this.reverseOrder = !this.reverseOrder;
     this.save();
   }
 

@@ -88,7 +88,7 @@ check(
 
 check(
   "its border moves to the top, and the home indicator's inset comes with it",
-  /\.toolbar\.bottom \{[\s\S]{0,260}?padding-bottom: max\(0px, env\(safe-area-inset-bottom\)\);[\s\S]{0,160}?border-top: 1px solid var\(--edge-soft\);[\s\S]{0,80}?border-bottom: 0;/.test(
+  /\.toolbar\.bottom \{[\s\S]{0,400}?padding-bottom: calc\(var\(--safe-bottom, 0px\) \+ 4px\);[\s\S]{0,160}?border-top: 1px solid var\(--edge-soft\);[\s\S]{0,80}?border-bottom: 0;/.test(
     pane,
   ),
 );
@@ -100,9 +100,14 @@ check(
 
 check(
   "on a phone the article bar keeps every control on one row",
-  /html\[data-device="phone"\]\) \.toolbar \{\s*gap: 1px;\s*padding: 0 4px;\s*overflow-x: hidden;/.test(pane) &&
+  /html\[data-device="phone"\]\) \.toolbar \{\s*height: auto;\s*min-height: 44px;\s*gap: 2px;\s*padding: 2px 4px;\s*overflow-x: hidden;\s*touch-action: manipulation;/.test(pane) &&
     /html\[data-device="phone"\]\) \.toolbar \.spacer \{\s*display: none;/.test(pane) &&
-    /html\[data-device="phone"\]\) \.toolbar \.icon \{\s*flex: 1 1 0;\s*min-width: 0;/.test(pane),
+    /html\[data-device="phone"\]\) \.toolbar \.icon \{\s*flex: 1 1 0;\s*min-width: 0;\s*height: 40px;\s*padding: 0 2px;\s*touch-action: manipulation;/.test(pane),
+);
+
+check(
+  "and the bottom bar pays the home indicator's inset inside its own box",
+  /html\[data-device="phone"\]\) \.toolbar\.bottom \{\s*padding-bottom: calc\(var\(--safe-bottom, 0px\) \+ 4px\);/.test(pane),
 );
 
 check(

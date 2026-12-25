@@ -159,12 +159,30 @@ check("it stars through the reader the list used", /toggleStar\(/.test(viewer));
 check("it marks read through the same reader", /setRead\(/.test(viewer));
 check("reduced motion turns the sliding off", /prefers-reduced-motion/.test(viewer));
 check(
+  "the title opens the article for that picture's post",
+  /function openArticle\(\)[\s\S]{0,500}select\(item\)/.test(viewer) &&
+    /class="title"[\s\S]{0,240}onclick=\{openArticle\}/.test(viewer),
+);
+check(
+  "and the viewer closes first so the article is visible",
+  /function openArticle\(\)[\s\S]{0,500}close\(\);[\s\S]{0,140}select\(item\)/.test(viewer),
+);
+check(
   "a body-appended overlay removes itself on a timer, never on transitionend",
   !/transitionend/.test(viewer),
 );
 check(
-  "the grid's tap opens the viewer instead of the post",
-  /view === "grid" && openPictures\(item\)/.test(list) && /carousel\.show\(store, frames/.test(list),
+  "a grid tap on the picture opens the viewer",
+  /view === "grid" && event/.test(list) &&
+    /closest\("\.lead"\)/.test(list) &&
+    /target !== null && openPictures\(item\)\) return/.test(list) &&
+    /carousel\.show\(store, frames/.test(list),
+);
+check(
+  "and a grid tap on the title or body opens the post",
+  /openedByTap\(item, event\)/.test(list) &&
+    /closest\("\.lead"\)/.test(list) &&
+    /open\(item\);/.test(list),
 );
 check(
   "and the viewer walks this list's posts through this list's reader",

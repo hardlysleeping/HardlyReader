@@ -161,6 +161,7 @@ function buildReaderModule() {
 .replaceAll('"../api/profile"', JSON.stringify(absolute("src/api/profile.ts")))
     .replaceAll('"../lib/reading-order"', JSON.stringify(absolute("src/lib/reading-order.ts")))
     .replaceAll('"../lib/feed-order"', JSON.stringify(absolute("src/lib/feed-order.ts")))
+    .replaceAll('"../lib/sources"', JSON.stringify(absolute("src/lib/sources.ts")))
     .replaceAll('"../lib/capabilities"', JSON.stringify(absolute("src/lib/capabilities.ts")))
     .replaceAll('"../lib/indent"', JSON.stringify(absolute("src/lib/indent.ts")))
     .replaceAll('"../lib/article-filter"', JSON.stringify(absolute("src/lib/article-filter.ts")))
@@ -459,6 +460,66 @@ try {
   r.syncDwell();
   check("no post, no timer", r.dwellTimer === null || r.dwellTimer === undefined);
 
+
+  // --- left-swipe re-entry ---------------------------------------------------
+  // The forward swipe is the mirror of the back swipe that closed an article:
+  // it lands on the post that was open, falling back to the first when that
+  // post no longer belongs to the list on screen. `enter()` keeps its own job.
+  {
+    const previousFetch = globalThis.fetch;
+    const { reading } = await import(buildReadingModule());
+    const previousFilters = [reading.readFilter, reading.starFilter, reading.autoMarkRead];
+    const post = (feed, id) => ({
+      id,
+      title: id,
+      categories: [],
+      origin: { streamId: feed, title: feed },
+      timestampUsec: "1700000000000000",
+      published: 1700000000,
+      summary: { content: "" },
+    });
+    const byStream = {
+      "feed/1": [post("feed/1", "a1"), post("feed/1", "a2")],
+      "feed/2": [post("feed/2", "b1")],
+    };
+    globalThis.fetch = async (url) => {
+      const key = String(url).replace(/^.*stream\/contents\//, "").split("?")[0];
+      return new Response(JSON.stringify({ id: key, items: byStream[key] ?? [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    const r = new ReaderState();
+    r.session = { serverUrl: "https://example.invalid", token: "token", username: "user" };
+    r.subscriptions = [subscription("feed/1", "First", "Tech"), subscription("feed/2", "Second", "Tech")];
+    reading.setReadFilter("off");
+    reading.setStarFilter("off");
+    reading.autoMarkRead = false;
+
+    await r.openStream("feed/1", "First");
+    r.select(r.listItems[1]);
+    r.closeReader();
+    await r.enter();
+    check("enter() still opens the first post after leaving the last", r.selectedId === "a1", String(r.selectedId));
+
+    r.closeReader();
+    r.select(r.listItems[1]);
+    r.closeReader();
+    await r.reenter();
+    check("left-swipe re-entry returns to the post just left", r.selectedId === "a2", String(r.selectedId));
+
+    // A post already open is not replaced, and a closed post that left the list
+    // falls back to the first post of whatever is on screen.
+    await r.reenter();
+    check("...and leaves an already-open post alone", r.selectedId === "a2", String(r.selectedId));
+    r.closeReader();
+    await r.openStream("feed/2", "Second");
+    await r.reenter();
+    check("...but falls back to the first post when the left post is gone from this list", r.selectedId === "b1", String(r.selectedId));
+    [reading.readFilter, reading.starFilter, reading.autoMarkRead] = previousFilters;
+    globalThis.fetch = previousFetch;
+  }
 
   // --- the dwell itself -----------------------------------------------------
   // Three seconds without moving, and only when asked for. The timer is captured

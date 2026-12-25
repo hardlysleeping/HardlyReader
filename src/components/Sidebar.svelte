@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArticleList from "./ArticleList.svelte";
+  import BuzzList from "./BuzzList.svelte";
   import SidebarBand from "./SidebarBand.svelte";
   import ThemeToggle from "./ThemeToggle.svelte";
   import { READING_LIST, STATE_STARRED, type Subscription } from "../api/freshrss";
@@ -26,6 +27,7 @@
   import { createFeedDrag, LIST_CATEGORIES } from "../lib/feed-drag";
   import { reading } from "../state/reading.svelte";
   import { reader, type CategoryGroup, type ReaderState } from "../state/reader.svelte";
+  import { groupSources, isSourceStream, sourceStreamId, type SourceGroup } from "../lib/sources";
   import AccountBand from "./AccountBand.svelte";
   import { MARKER_PATH, pinWords } from "../lib/theme";
   import { statusFacts } from "../lib/band";
@@ -122,6 +124,19 @@
   const hits = $derived(
     searchFeeds(search.query, groups, search.deep ? search.index : null),
   );
+
+  /** Every visible feed under the site it comes from, most feeds first. */
+  const sources = $derived(
+    groupSources(
+      reader.categories.flatMap((category) => category.feeds),
+      (feed) => reader.countFor(feed.id),
+    ),
+  );
+
+  /** Whether the Source section is unfolded, and which sources show their feeds. */
+  let sourcesOpen = $state(false);
+  let expandedSources = $state<Record<string, boolean>>({});
+  let lastSourceTap = { key: "", at: 0 };
 
   /** The same hits under the categories they live in. */
   const hitGroups = $derived(groupHits(search.query, hits, groups));
@@ -516,6 +531,7 @@
     // on screen after a tap — on a phone, 2-pane mode sat on Buzz while the feed
     // the reader had just chosen was nowhere. Leaving Buzz is one boolean.
     if (buzz.active) buzz.close();
+    expandedBuzzTopic = null;
     if (videos.active) videos.close();
     await focused.openStream(streamId, title);
   }
@@ -533,6 +549,7 @@
    */
   async function openBuzzFeed(feed: { id: string; title: string }): Promise<void> {
     buzz.leaveStories();
+    expandedBuzzTopic = null;
     if (!inlinePosts) {
       await focused.openStream(feed.id, feed.title);
       return;
@@ -549,6 +566,43 @@
   }
 
   /**
+   * One panel, one Buzz topic: its stories drawn under the row like a feed's
+   * posts, with coverage nested under the story that is open. Double-tapping a
+   * topic only means "show me these" where there is no pane 2 to put them in.
+   */
+  let expandedBuzzTopic = $state<string | null>(null);
+
+  async function anchorBuzzTopic(topicId: string): Promise<void> {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (expandedBuzzTopic === topicId) {
+      expandedBuzzTopic = null;
+      return;
+    }
+    expandedBuzzTopic = topicId;
+    if (!buzz.expanded.has(topicId)) buzz.toggleFeeds(topicId);
+    await buzz.selectTopic(topicId);
+  }
+
+  function onBuzzFeedContextMenu(event: MouseEvent, feed: { id: string; title: string }) {
+    event.preventDefault();
+    reader.openFeedMenu({ id: feed.id, title: feed.title }, { x: event.clientX, y: event.clientY });
+  }
+
+  function onBuzzFeedKeydown(event: KeyboardEvent, feed: { id: string; title: string }) {
+    if (!isMenuKey(event)) return;
+    event.preventDefault();
+    const anchor = anchorForRect((event.currentTarget as HTMLElement).getBoundingClientRect());
+    reader.openFeedMenu({ id: feed.id, title: feed.title }, anchor);
+  }
+
+  function onBuzzFeedPointerDown(event: PointerEvent, feed: { id: string; title: string }) {
+    armPress(event, (point) => reader.openFeedMenu({ id: feed.id, title: feed.title }, point));
+  }
+
+  /**
    * The ⚡: open the section, or shut it.
    *
    * It does not change the stream underneath, so on a phone it also has to put
@@ -561,6 +615,7 @@
       return;
     }
     if (videos.active) videos.close();
+    expandedBuzzTopic = null;
     void buzz.open();
     if (layout.device === "phone" && inlinePosts) mobileNav.show(2);
   }
@@ -576,13 +631,32 @@
       videos.close();
       return;
     }
-    if (buzz.active || buzz.sectionOpen) buzz.close();
+    if (buzz.active || buzz.sectionOpen) {
+      buzz.close();
+      expandedBuzzTopic = null;
+    }
     void videos.open();
     if (layout.device === "phone") mobileNav.show(2);
   }
 
   /** A topic row: narrow Pane 2 to it, or back to everything. */
+  let lastBuzzTap = { id: "", at: 0 };
+
   function pickTopic(topicId: string): void {
+    // In the one-pane walk there is no pane 2 to narrow. A topic behaves like a
+    // category: one tap folds its feeds open, a double tap anchors its stories
+    // under the row, the same way a category anchors its posts.
+    if (inlinePosts) {
+      const now = Date.now();
+      const doubled = lastBuzzTap.id === topicId && now - lastBuzzTap.at < DOUBLE_TAP_MS;
+      lastBuzzTap = doubled ? { id: "", at: 0 } : { id: topicId, at: now };
+      if (!doubled) {
+        buzz.toggleFeeds(topicId);
+        return;
+      }
+      void anchorBuzzTopic(topicId);
+      return;
+    }
     void buzz.selectTopic(buzz.topicId === topicId ? null : topicId);
     // On a phone the narrowed list is pane 2, so the row has to put you in
     // front of it: unlike a feed tap — which at least changes the posts under
@@ -745,6 +819,7 @@
     // Same rule as `open`: a feed tap asks for that feed, so Buzz — which owns
     // the posts pane while it is open — gets out of the way first.
     if (buzz.active) buzz.close();
+    expandedBuzzTopic = null;
     if (videos.active) videos.close();
     rememberTreePlace();
     reader.setExpandedFeed(feed.id);
@@ -800,6 +875,83 @@
     await reader.openStream(category.id, category.label);
     await tick();
     pinFeed(category.id);
+  }
+
+  function toggleSource(key: string): void {
+    expandedSources = { ...expandedSources, [key]: !expandedSources[key] };
+  }
+
+  function toggleSources(): void {
+    if (sourcesOpen && isSourceStream(reader.expandedFeedId ?? "")) {
+      reader.setExpandedFeed(null);
+      treeBeforeUnfold = null;
+    }
+    sourcesOpen = !sourcesOpen;
+  }
+
+  /** A source's feeds as one stream: opened in the posts pane, or unfolded inline. */
+  async function openSourceAll(source: SourceGroup): Promise<void> {
+    if (buzz.active) buzz.close();
+    if (videos.active) videos.close();
+    const id = sourceStreamId(source);
+    if (inlinePosts) {
+      await anchorSource(source);
+      return;
+    }
+    if (layout.device === "phone") mobileNav.show(2);
+    await focused.openStream(id, source.label);
+  }
+
+  async function anchorSource(source: SourceGroup): Promise<void> {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    const id = sourceStreamId(source);
+    if (expandedFeed === id) {
+      await collapseInline();
+      return;
+    }
+    rememberTreePlace();
+    reader.setExpandedFeed(id);
+    await reader.openStream(id, source.label);
+    await tick();
+    pinFeed(id);
+  }
+
+  /**
+   * A source row: a click folds its feeds open, a double click opens every feed
+   * in it as one stream — the same two readings a category row has.
+   */
+  function clickSource(source: SourceGroup, event?: MouseEvent): void {
+    const onFold = event?.target instanceof Element && event.target.closest(".fold-hit") !== null;
+    const now = Date.now();
+    if (onFold) {
+      lastSourceTap = { key: "", at: 0 };
+      toggleSource(source.key);
+      return;
+    }
+    const doubled = lastSourceTap.key === source.key && now - lastSourceTap.at < DOUBLE_TAP_MS;
+    lastSourceTap = doubled ? { key: "", at: 0 } : { key: source.key, at: now };
+    if (!doubled) {
+      toggleSource(source.key);
+      return;
+    }
+    if (!expandedSources[source.key]) toggleSource(source.key);
+    void openSourceAll(source);
+  }
+
+  function openSourceFeed(feed: Subscription): void {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (inlinePosts) {
+      void toggleFeed(feed);
+      return;
+    }
+    openFeed(feed);
+    if (layout.device === "phone") mobileNav.show(2);
   }
 
   $effect(() => {
@@ -890,12 +1042,21 @@
     const saved = treeBeforeUnfold;
     treeBeforeUnfold = null;
     if (id === null || feedTree === null) return;
-    if (saved !== null) {
-      feedTree.scrollTo({ top: Math.max(0, saved) });
+    const row = unfoldedRow(id);
+    if (row === null) {
+      // The row is not in the tree any more (a search result, or a row the tree
+      // stopped drawing): fall back to where the tree was before it opened.
+      if (saved !== null) feedTree.scrollTo({ top: Math.max(0, saved) });
       return;
     }
-    const row = unfoldedRow(id);
-    if (row === null) return;
+    // **Back to the row, not to where the tree was scrolled before it opened.**
+    // While its posts were unfolded the row was sticky at the top of the phone's
+    // tree, so the reader collapsing it is looking at that row's place in the
+    // list. Restoring the older offset instead — often 0, because the row was
+    // opened from the top of the tree — threw them way above the category they
+    // had just collapsed. The offset is read after the posts are gone, because
+    // the rows below the feed shrink by the height of those posts the moment it
+    // collapses.
     const offset =
       row.getBoundingClientRect().top - feedTree.getBoundingClientRect().top + feedTree.scrollTop;
     feedTree.scrollTo({ top: Math.max(0, offset - 8) });
@@ -1718,19 +1879,51 @@
             </button>
           </div>
 
+          {#if inlinePosts && expandedBuzzTopic === topic.id}
+            <div class="buzz-posts">
+              <BuzzList nested />
+            </div>
+          {/if}
+
           {#if unfolded}
             {#each buzz.feedsFor(topic.id) as feed (feed.id)}
               <!-- A feed here is a feed: pressing it hands the posts pane to
                    that feed. The section stays open, because this list is what
                    the reader is navigating from — a tap that collapsed it was
                    throwing away the only way back. -->
-              <button
-                class="row buzz-feed"
-                onclick={() => void openBuzzFeed(feed)}
-              >
-                <span class="label">{feed.title}</span>
-                <span class="count">{feed.items}</span>
-              </button>
+              <div class="feedblock">
+                <button
+                  class="row buzz-feed"
+                  onclick={() => void openBuzzFeed(feed)}
+                  class:active={openStreamId === feed.id}
+                  class:pinned={reader.isFeedPinned(feed.id)}
+                  class:unfolded={inlinePosts && expandedFeed === feed.id}
+                  data-inline-row={feed.id}
+                  aria-expanded={inlinePosts ? expandedFeed === feed.id : undefined}
+                  onpointerenter={() => reader.prefetchStream(feed.id)}
+                  onfocus={() => reader.prefetchStream(feed.id)}
+                  oncontextmenu={(event) => onBuzzFeedContextMenu(event, feed)}
+                  onkeydown={(event) => onBuzzFeedKeydown(event, feed)}
+                  onpointerdown={(event) => onBuzzFeedPointerDown(event, feed)}
+                  onpointermove={onPointerMove}
+                  onpointerup={cancelPress}
+                  onpointercancel={cancelPress}
+                  onpointerleave={cancelPress}
+                  aria-haspopup="menu"
+                  title={feed.title}
+                >
+                  {#if reader.isFeedPinned(feed.id)}
+                    <svg class="pin" viewBox="0 0 24 24" role="img" aria-label={words.count}>
+                      <path d={MARKER_PATH} />
+                    </svg>
+                  {/if}
+                  <span class="label">{feed.title}</span>
+                  <span class="count">{feed.items}</span>
+                </button>
+                {#if inlinePosts && expandedFeed === feed.id}
+                  <ArticleList nested />
+                {/if}
+              </div>
             {:else}
               <p class="buzz-note">No feed is carrying this one yet.</p>
             {/each}
@@ -1791,6 +1984,112 @@
           <span class="plus" aria-hidden="true">+</span>
         </button>
       {/if}
+    {/if}
+  </div>
+
+  <!-- Source sits under Buzz: every visible feed grouped by the site it comes
+       from, most feeds first. Its rows behave like categories and feeds — a click
+       unfolds, a double click opens every feed in the source, and a feed row
+       opens or unfolds that feed. -->
+  <div class="section source-section">
+    <button
+      class="row strong source-toggle"
+      class:active={sourcesOpen}
+      aria-expanded={sourcesOpen}
+      title="Every feed grouped by the site it comes from"
+      onclick={toggleSources}
+    >
+      <span class="label">Source</span>
+      {#if sourcesOpen}
+        <span class="count">{sources.length}</span>
+      {/if}
+    </button>
+
+    {#if sourcesOpen}
+      {#each sources as source (source.key)}
+        {@const streamId = sourceStreamId(source)}
+        <div class="source-group" class:open={expandedSources[source.key] === true}>
+          <div class="group" class:has-posts={inlinePosts && expandedFeed === streamId}>
+            <button
+              class="row group-title source-title"
+              class:active={openStreamId === streamId}
+              class:unfolded={inlinePosts && expandedFeed === streamId}
+              data-inline-row={streamId}
+              aria-expanded={expandedSources[source.key] === true}
+              onclick={(event) => clickSource(source, event)}
+              title={source.label}
+            >
+              <span class="fold-hit" class:tap44={layout.device === "phone"}>
+                <svg class="fold" class:up={expandedSources[source.key] === true} viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </span>
+              <span class="label">{source.label}</span>
+              <span class="count">{source.feeds.length}</span>
+            </button>
+            {#if inlinePosts && expandedFeed === streamId}
+              <ArticleList nested />
+            {/if}
+          </div>
+
+          {#if expandedSources[source.key] === true}
+            {#each source.feeds as feed (feed.id)}
+              {@const icon = iconFor(feed)}
+              {@const mark = feedIconImage(icon, brokenIcons)}
+              <div class="feedblock">
+                <button
+                  class="row feed source-feed"
+                  class:active={openStreamId === feed.id}
+                  class:pinned={reader.isFeedPinned(feed.id)}
+                  class:unfolded={inlinePosts && expandedFeed === feed.id}
+                  data-inline-row={feed.id}
+                  onclick={() => openSourceFeed(feed)}
+                  aria-expanded={inlinePosts ? expandedFeed === feed.id : undefined}
+                  onpointerenter={() => reader.prefetchStream(feed.id)}
+                  onfocus={() => reader.prefetchStream(feed.id)}
+                  oncontextmenu={(event) => onFeedContextMenu(event, feed)}
+                  onkeydown={(event) => onFeedKeydown(event, feed)}
+                  onpointerdown={(event) => onFeedPointerDown(event, feed)}
+                  onpointermove={onPointerMove}
+                  onpointerup={cancelPress}
+                  onpointercancel={cancelPress}
+                  onpointerleave={cancelPress}
+                  aria-haspopup="menu"
+                  title={feed.title}
+                >
+                  {#if reader.isFeedPinned(feed.id)}
+                    <svg class="pin" viewBox="0 0 24 24" role="img" aria-label={words.count}>
+                      <path d={MARKER_PATH} />
+                    </svg>
+                  {/if}
+                  {#if mark !== undefined}
+                    <img
+                      class="icon"
+                      src={mark}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      referrerpolicy="no-referrer"
+                      onerror={() => (brokenIcons = markFeedIconBroken(brokenIcons, mark))}
+                    />
+                  {:else}
+                    <span class="icon letter" style="--hue: {icon.hue}" aria-hidden="true"
+                      >{icon.initial}</span
+                    >
+                  {/if}
+                  <span class="label">{feed.title}</span>
+                  {#if reader.countFor(feed.id) > 0}
+                    <span class="count">{reader.countFor(feed.id)}</span>
+                  {/if}
+                </button>
+                {#if inlinePosts && expandedFeed === feed.id}
+                  <ArticleList nested />
+                {/if}
+              </div>
+            {/each}
+          {/if}
+        </div>
+      {/each}
     {/if}
   </div>
 

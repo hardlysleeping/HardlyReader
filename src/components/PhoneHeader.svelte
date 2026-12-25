@@ -54,6 +54,7 @@
   import { chrome } from "../state/chrome.svelte";
   import { mobileNav, slidesInPortrait } from "../state/mobile-nav.svelte";
   import { reader } from "../state/reader.svelte";
+  import { articleSwitch } from "../state/article-switch.svelte";
   import ReadingControls from "./ReadingControls.svelte";
   import SettingsPanel from "./SettingsPanel.svelte";
   import AccountsPanel from "./AccountsPanel.svelte";
@@ -134,6 +135,29 @@
    * open is the feeds.
    */
   const atRoot = $derived(slideStack ? mobileNav.depth === 0 : depth === 1);
+
+  /**
+   * Whether the article is the pane in front.
+   *
+   * That is the one depth where the bar answers a per-post question instead of
+   * the server one: the full-article switch moves up from the bottom toolbar
+   * and takes Sync's seat at the trailing edge. In a stack the overlay can put
+   * a list back over an open article, so this is the shown depth rather than
+   * `reader.selectedId !== null` — the switch belongs to the article only while
+   * the article is what is on screen.
+   */
+  const articleTop = $derived(depth === 3);
+
+  /**
+   * Whether the arrangement switch is hidden because it has nothing to ask.
+   *
+   * A phone in portrait with one pane has no column count to choose and no
+   * feeds column to fold; the switch was a row of six dead seats on the article
+   * bar, taking the width the per-article switch and the text controls need.
+   * The view still passes the snippet (the same one the desktop bar draws), and
+   * the bar simply does not render it in this one state.
+   */
+  const hideArrangement = $derived(articleTop && layout.mode === 1);
 
   /**
    * What the left control goes back to, named as the destination.
@@ -221,6 +245,34 @@
 
   const refreshing = $derived(reader.sync.active);
   const readout = $derived(syncReadout(reader.sync));
+
+  /**
+   * The full-article switch, named as both a state and an action.
+   *
+   * The glyph the bottom toolbar carries (`¶`) is a puzzle piece without a
+   * label; on the top bar there is room for the words, so the seat says what
+   * pressing it will do and what state the article is in. While a fetch is in
+   * flight the label itself becomes the progress feedback, and an article with
+   * no page to fetch says so instead of sitting there as a dead press.
+   */
+  const toggleText = $derived(
+    !articleSwitch.available
+      ? "No full article"
+      : articleSwitch.fetching
+        ? "Loading…"
+        : articleSwitch.showingArticle
+          ? "Feed text"
+          : "Full article",
+  );
+  const toggleLabel = $derived(
+    !articleSwitch.available
+      ? "No full article available for this post"
+      : articleSwitch.fetching
+        ? "Loading the full article…"
+        : articleSwitch.showingArticle
+          ? "Show what the feed sent"
+          : "Load the full article",
+  );
   /** Unsent marks, in the sync readout's slot: one place on a phone bar, not two. */
   const waiting = $derived(writesReadout(reader.writes, reader.sync.active));
   /** Accounts a fan-out sync could not reach: one of them failing is not the sync failing. */
@@ -298,6 +350,7 @@
     <button
       type="button"
       class="step"
+      class:tap44={true}
       onclick={back}
       aria-label={`Back to the ${backTo.toLowerCase()}`}
       title={`Back to the ${backTo.toLowerCase()}`}
@@ -326,7 +379,7 @@
        while reading, out of the sheet and in the bar. The pane switch is the
        view's own snippet — the same one the desktop bar draws — so a phone
        offers exactly the shapes its screen can honour. -->
-  {#if controls}
+  {#if controls && !hideArrangement}
     {@render controls()}
   {/if}
 
@@ -340,6 +393,7 @@
   <button
     type="button"
     class="more add"
+    class:tap44={true}
     onclick={() => chrome.askAddFeed()}
     aria-label="Add a feed"
     title="Add a feed"
@@ -358,6 +412,7 @@
   <button
     type="button"
     class="more"
+    class:tap44={true}
     onclick={() => (settingsOpen = true)}
     aria-label="Settings and accounts"
     aria-haspopup="dialog"
@@ -401,31 +456,56 @@
     </span>
   {/if}
 
-  <!-- Trailing edge, as it is on the desktop bar: the one control that asks the
-       server, in the sync colour, with the two arrows that turn while it works. -->
-  <button
-    type="button"
-    class="sync"
-    class:busy={refreshing}
-    class:done={justFinished}
-    onclick={refresh}
-    disabled={refreshing}
-    aria-label={syncLabel}
-    title={syncLabel}
-  >
-    {#if justFinished}
-      <svg class="glyph tick" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M5 12.5 10.2 17.7 19 7.5" />
-      </svg>
-    {:else}
-      <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20.5 12a8.5 8.5 0 0 1-14.8 5.7" />
-        <path d="M3.5 12a8.5 8.5 0 0 1 14.8-5.7" />
-        <path d="M18.3 2.9v3.8h-3.8" />
-        <path d="M5.7 21.1v-3.8h3.8" />
-      </svg>
-    {/if}
-  </button>
+  {#if articleTop}
+    <!-- The article's own switch, in Sync's trailing seat: the one per-post
+         control that changes what is on screen, in the place a thumb already
+         reaches. Pressing it answers immediately through the store the pane
+         reports to, so the label changes with the fetch and the seat fills when
+         the full article is showing. -->
+    <button
+      type="button"
+      class="toggle"
+      class:tap44={true}
+      class:on={articleSwitch.showingArticle}
+      class:busy={articleSwitch.fetching}
+      class:unavailable={!articleSwitch.available}
+      disabled={!articleSwitch.available || articleSwitch.fetching}
+      aria-pressed={articleSwitch.showingArticle}
+      aria-busy={articleSwitch.fetching}
+      aria-label={toggleLabel}
+      title={toggleLabel}
+      onclick={() => articleSwitch.toggle()}
+    >{toggleText}</button>
+  {:else}
+    <!-- Trailing edge at every other depth, as it is on the desktop bar: the
+         one control that asks the server, in the sync colour, with the two
+         arrows that turn while it works. Sync stays out of the article's way —
+         the article bar has no room for both it and the per-post switch. -->
+    <button
+      type="button"
+      class="sync"
+      class:tap44={true}
+      class:busy={refreshing}
+      class:done={justFinished}
+      onclick={refresh}
+      disabled={refreshing}
+      aria-label={syncLabel}
+      title={syncLabel}
+    >
+      {#if justFinished}
+        <svg class="glyph tick" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12.5 10.2 17.7 19 7.5" />
+        </svg>
+      {:else}
+        <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.5 12a8.5 8.5 0 0 1-14.8 5.7" />
+          <path d="M3.5 12a8.5 8.5 0 0 1 14.8-5.7" />
+          <path d="M18.3 2.9v3.8h-3.8" />
+          <path d="M5.7 21.1v-3.8h3.8" />
+        </svg>
+      {/if}
+    </button>
+  {/if}
 </header>
 
 <!-- Outside the bar, like the desktop header's: both dialogs are fixed overlays
@@ -647,6 +727,78 @@
     padding: 0;
     border-color: transparent;
     background: none;
+  }
+
+  /* The Aa row is three 26px seats in the desktop bar; on a phone they are the
+     text controls a thumb reaches for while reading, so in this bar they take
+     the same 30px seat as Sync, add feed and the gear. */
+  .phone-header :global(.reading) {
+    gap: 4px;
+  }
+
+  .phone-header :global(.reading .step),
+  .phone-header :global(.reading .more) {
+    width: 30px;
+    height: 30px;
+  }
+
+  /* The full-article switch in the article's top bar. A worded pill rather than
+     a second puzzle glyph: the seat has room for "Full article" / "Feed text",
+     and a label that changes with the press is the clearest feedback a tap can
+     get without moving the layout. */
+  .toggle {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    max-width: 96px;
+    margin-left: 2px;
+    padding: 0 9px;
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+    border-radius: 10px;
+    background: none;
+    color: var(--text-dim);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      color 120ms ease,
+      background 120ms ease,
+      border-color 120ms ease,
+      transform 80ms ease;
+  }
+
+  .toggle:hover:not(:disabled),
+  .toggle:focus-visible:not(:disabled) {
+    color: var(--text);
+    background: var(--hover);
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  }
+
+  .toggle.on {
+    color: var(--accent-text, var(--accent));
+    border-color: color-mix(in srgb, var(--accent) 62%, transparent);
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+
+  .toggle.busy {
+    color: var(--accent-text, var(--accent));
+  }
+
+  .toggle:active:not(:disabled) {
+    transform: scale(0.95);
+  }
+
+  .toggle:disabled {
+    cursor: default;
+    opacity: 0.55;
   }
 
   .sync {

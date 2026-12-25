@@ -36,6 +36,7 @@ import {
   isBodyKeepMode,
   type BodyKeepMode,
 } from "../lib/bodies";
+import { ageDaysWords, isRetentionDays } from "../lib/retention";
 import { createBodyCache, type BodyCache } from "../lib/body-cache";
 import { setExtractionCache } from "../lib/extract";
 import type { ReaderProfile } from "../api/profile";
@@ -67,6 +68,9 @@ export class BodiesState {
 
   /** Bytes allowed on this device. */
   limit = $state(BODY_BUDGET_DEFAULT);
+
+  /** Days after which a saved text copy is cleared; 0 keeps it until the ceiling. */
+  maxAgeDays = $state(0);
 
   /** How many bodies are kept, and what they cost. Drawn as one line. */
   count = $state(0);
@@ -109,6 +113,7 @@ export class BodiesState {
   load(): void {
     this.mode = BODY_KEEP_DEFAULT;
     this.limit = BODY_BUDGET_DEFAULT;
+    this.maxAgeDays = 0;
     if (typeof localStorage === "undefined") return;
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -116,6 +121,7 @@ export class BodiesState {
       const saved = JSON.parse(raw) as Record<string, unknown>;
       if (isBodyKeepMode(saved.mode)) this.mode = saved.mode;
       if (typeof saved.limit === "number" && isBodyBudget(saved.limit)) this.limit = saved.limit;
+      if (isRetentionDays(saved.maxAgeDays)) this.maxAgeDays = saved.maxAgeDays;
     } catch {
       // A corrupt preference is not worth a dialog: off and the default ceiling.
     }
@@ -141,16 +147,21 @@ export class BodiesState {
             library: () => this.library,
             keeping: () => this.mode !== "off",
             limit: () => this.limit,
+            maxAgeDays: () => this.maxAgeDays,
             onScreen: () => this.onScreen,
             measured: (usage) => {
               this.count = usage.count;
               this.bytes = usage.bytes;
             },
             cleared: (pruned) => {
-              this.note =
-                pruned.dropped === 0
-                  ? "Nothing old enough to clear — more text is being shown than the space allows."
-                  : `Cleared ${pruned.dropped === 1 ? "an old article" : `${pruned.dropped} old articles`} to stay inside the space — ${formatBytes(pruned.freed)} freed.`;
+              if (pruned.dropped === 0) {
+                this.note =
+                  "Nothing old enough to clear — more text is being shown than the space allows.";
+              } else if (pruned.dropped === pruned.byAge) {
+                this.note = `Cleared ${pruned.dropped === 1 ? "an old article" : `${pruned.dropped} old articles`} kept longer than ${ageDaysWords(this.maxAgeDays, "the age limit")} — ${formatBytes(pruned.freed)} freed.`;
+              } else {
+                this.note = `Cleared ${pruned.dropped === 1 ? "an old article" : `${pruned.dropped} old articles`} to stay inside the space — ${formatBytes(pruned.freed)} freed.`;
+              }
             },
           });
     setExtractionCache(this.cache);
@@ -181,6 +192,14 @@ export class BodiesState {
     void this.refresh();
   }
 
+  setMaxAgeDays(days: number): void {
+    if (!isRetentionDays(days) || this.maxAgeDays === days) return;
+    this.maxAgeDays = days;
+    this.note = null;
+    this.save();
+    void this.refresh();
+  }
+
   /** A pane is drawing this post: its body is not a candidate for eviction. */
   showing(itemId: string): void {
     this.onScreen.add(itemId);
@@ -194,7 +213,10 @@ export class BodiesState {
   private save(): void {
     if (typeof localStorage === "undefined") return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ mode: this.mode, limit: this.limit }));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ mode: this.mode, limit: this.limit, maxAgeDays: this.maxAgeDays }),
+      );
     } catch {
       // Best effort: the choice still applies for this session.
     }

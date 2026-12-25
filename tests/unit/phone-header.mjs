@@ -194,7 +194,50 @@ check("...which names itself when it lands", /justFinished \? "Synced" : descrip
 check("...and pulses the bar, as the desktop bar does", /class="pulse"/.test(header) && /hrs-bar-pulse/.test(header));
 check("no turning arrows on the phone bar", !/animation: turn/.test(header));
 check("and its progress readout", /role="progressbar"[\s\S]{0,200}?syncReadout\(reader\.sync\)/.test(header) || /const readout = \$derived\(syncReadout\(reader\.sync\)\)/.test(header) && /role="progressbar"/.test(header));
-check("Sync is the trailing control", /<\/button>\s*<\/header>/.test(header) && !/class="step"|class="more"/.test(sync));
+check(
+  "Sync is the trailing control at the list depths",
+  /\{:else\}\s*<!-- Trailing edge[\s\S]{0,700}?class="sync"[\s\S]{0,2000}?<\/button>\s*\{\/if\}\s*<\/header>/.test(header) &&
+    !/class="step"|class="more"/.test(sync),
+);
+// The article's top row replaces Sync with the per-article switch. It is one
+// hand-off to the pane that owns the operation (`articleSwitch`), not a second
+// copy of the fetch: the button says what it is about to do, what state the
+// article is in, and whether the post has a page at all.
+check(
+  "the article depth keeps Sync off the bar and draws the full-article switch instead",
+  /\{#if articleTop\}[\s\S]{0,900}?class="toggle"[\s\S]{0,500}?onclick=\{\(\) => articleSwitch\.toggle\(\)\}[\s\S]{0,80}?\{\:else\}\s*<!-- Trailing edge/.test(header),
+);
+check(
+  "the switch reads the pane's single hand-off, not its own fetch",
+  /import \{ articleSwitch \} from "\.\.\/state\/article-switch\.svelte"/.test(header) &&
+    !/canExtract\(|extractFor\(|fetch\(/.test(header) &&
+    !/new ArticleSwitch/.test(header),
+);
+check(
+  "it says what the press will do, in words, and changes as the state does",
+  /const toggleText = \$derived\([\s\S]{0,260}?"Loading…"[\s\S]{0,120}?"Feed text"[\s\S]{0,40}?"Full article"/.test(header) &&
+    /const toggleLabel = \$derived\([\s\S]{0,300}?"Loading the full article…"[\s\S]{0,120}?"Show what the feed sent"[\s\S]{0,40}?"Load the full article"/.test(header) &&
+    /aria-label=\{toggleLabel\}[\s\S]{0,80}?title=\{toggleLabel\}/.test(header),
+);
+check(
+  "the switch reports state, loading and an unavailable page",
+  /aria-pressed=\{articleSwitch\.showingArticle\}/.test(header) &&
+    /aria-busy=\{articleSwitch\.fetching\}/.test(header) &&
+    /disabled=\{!articleSwitch\.available \|\| articleSwitch\.fetching\}/.test(header) &&
+    /class:on=\{articleSwitch\.showingArticle\}/.test(header) &&
+    /class:busy=\{articleSwitch\.fetching\}/.test(header) &&
+    /"No full article"/.test(header),
+);
+check(
+  "and the top-bar switch answers a press the way the other seats do",
+  /\.toggle:active:not\(:disabled\) \{\s*transform: scale\(0\.95\);/.test(header) &&
+    /\.toggle \{[\s\S]{0,900}?height: 30px;/.test(header) &&
+    /class:tap44=\{true\}/.test(header),
+);
+check(
+  "...its Aa seats share that 30px height on a phone bar",
+  /\.phone-header :global\(\.reading \.step\),\s*\.phone-header :global\(\.reading \.more\) \{\s*width: 30px;\s*height: 30px;\s*\}/.test(header),
+);
 
 const more = between(header, 'class="more"', "</button>");
 check("the gear is the app's settings door", /class="gear"/.test(more) && /settingsOpen = true/.test(more));
@@ -211,7 +254,12 @@ check(
 
 // The two settings a reader reaches for while reading are in the bar, not two
 // levels down in the sheet: the arrangement, and the text.
-check("the bar carries the arrangement switch", /\{#if controls\}\s*\{@render controls\(\)\}\s*\{\/if\}/.test(header));
+check(
+  "the bar carries the arrangement switch outside the article's one-pane view",
+  /\{#if controls && !hideArrangement\}\s*\{@render controls\(\)\}\s*\{\/if\}/.test(header),
+);
+check("...hidden exactly in the article on a single-pane phone", /const hideArrangement = \$derived\(articleTop && layout\.mode === 1\)/.test(header));
+check("...which is the shown pane being the article", /const articleTop = \$derived\(depth === 3\)/.test(header));
 check("...passed in by the view, not imported", /controls\?: Snippet/.test(header) && /<PhoneHeader[\s\S]{0,300}?controls=\{layoutSwitch\}/.test(main));
 check("and the Aa panel opens from it", /<ReadingControls bind:this=\{readingControls\}/.test(header));
 check("...closing the sheet on its way open", /onopen=\{\(\) => \(settingsOpen = false\)\}/.test(header));

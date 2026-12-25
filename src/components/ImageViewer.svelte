@@ -15,13 +15,25 @@
    * inside the view, and a `position: fixed` overlay left in a pane that carries
    * `backdrop-filter` or a transform is clipped to that pane.
    */
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { isRead, isStarred } from "../api/freshrss";
   import { feedNameOf } from "../lib/byline";
   import { relativeTime } from "../lib/format";
   import { closesOnDrag, dragProgress, stepsForTravel } from "../lib/carousel";
+  import {
+    armsLongPress,
+    LongPressTracker,
+    placeMenu,
+    realTimers,
+    type Point,
+  } from "../lib/contextmenu";
+  import { canSavePhotos, saveNote, savePhoto } from "../lib/photos";
+  import { isExternalHttp } from "../lib/sanitize";
   import { carousel } from "../state/carousel.svelte";
+  import { chrome } from "../state/chrome.svelte";
   import { picture as drawPicture } from "../state/pictures.svelte";
+
+  const PHOTO_NOTE_MS = 2400;
 
   /** The one node this component owns: the whole overlay moves as one. */
   let shell = $state<HTMLElement | null>(null);
@@ -34,6 +46,16 @@
   let dx = $state(0);
   let dy = $state(0);
   let dragging = $state(false);
+
+  /** A long press on the picture, and the little menu that lands under it. */
+  let press: LongPressTracker | null = null;
+  let saveMenu = $state<Point | null>(null);
+  let menuEl = $state<HTMLElement | null>(null);
+  let menuAt = $state<Point | null>(null);
+
+  /** What the photo library said after a save, in the reader's words. */
+  let photoNote = $state<string | null>(null);
+  let photoNoteTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** Pinch and double-tap zoom, 1 = fit the screen. */
   let zoom = $state(1);
@@ -50,6 +72,12 @@
     zoom = 1;
     dx = 0;
     dy = 0;
+    saveMenu = null;
+    photoNote = null;
+    if (photoNoteTimer !== null) {
+      clearTimeout(photoNoteTimer);
+      photoNoteTimer = null;
+    }
     carousel.close();
   }
 
@@ -58,12 +86,69 @@
     zoom = 1;
     dx = 0;
     dy = 0;
+    saveMenu = null;
+  }
+
+  /**
+   * A long press on the picture is the phone's own gesture for "what can I do
+   * with this": on iOS the system menu offers Save to Photos, and this is the
+   * same menu drawn where the finger is. The menu is placed below the finger
+   * first (then kept on screen by `placeMenu`), and only offered where the
+   * native library can actually be written and the picture is a real http(s)
+   * address — the same rule the article's picture view keeps.
+   */
+  function openSaveMenu(point: Point): void {
+    if (frame === null || !canSavePhotos() || !isExternalHttp(frame.url)) return;
+    dragging = false;
+    dx = 0;
+    dy = 0;
+    pointers.clear();
+    saveMenu = { x: point.x, y: point.y + 12 };
+  }
+
+  async function saveFromMenu(): Promise<void> {
+    const showing = frame;
+    saveMenu = null;
+    if (showing === null) return;
+    const outcome = await savePhoto(showing.url);
+    const note = saveNote(outcome);
+    if (note === null) return;
+    if (photoNoteTimer !== null) clearTimeout(photoNoteTimer);
+    photoNote = note;
+    photoNoteTimer = setTimeout(() => {
+      photoNote = null;
+      photoNoteTimer = null;
+    }, PHOTO_NOTE_MS);
+  }
+
+  /**
+   * The title is a way into the article for this post: the viewer closes and
+   * the reader selects the frame's post, which is the same press a list row
+   * makes (and lands the article pane on the sliding stack through its own
+   * reader effect). The picture stays where it was in the walk; closing the
+   * viewer is what makes the article visible rather than left behind it.
+   */
+  function openArticle(): void {
+    const current = session;
+    const showing = frame;
+    if (current === null || showing === null) return;
+    const item = showing.item;
+    close();
+    current.store.select(item);
   }
 
   function down(event: PointerEvent): void {
     if (event.pointerType === "mouse" && event.button !== 0) return;
+    // A press while the picture's menu is open dismisses the menu rather than
+    // starting a swipe behind it.
+    if (saveMenu !== null) {
+      saveMenu = null;
+      return;
+    }
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size === 2) {
+      press?.cancel();
+      press = null;
       const [first, second] = [...pointers.values()];
       pinchFrom = Math.hypot(first.x - second.x, first.y - second.y);
       pinchBase = zoom;
@@ -75,11 +160,26 @@
     dx = 0;
     dy = 0;
     (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+
+    if (armsLongPress(event.pointerType)) {
+      press?.cancel();
+      press = new LongPressTracker(
+        (point) => openSaveMenu(point),
+        realTimers,
+        chrome.gestures.longPressMs,
+      );
+      press.start({
+        pointerType: event.pointerType,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      });
+    }
   }
 
   function move(event: PointerEvent): void {
     const known = pointers.get(event.pointerId);
     if (known === undefined) return;
+    press?.move({ pointerType: event.pointerType, clientX: event.clientX, clientY: event.clientY });
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
     if (pointers.size === 2 && pinchFrom > 0) {
@@ -102,6 +202,8 @@
   }
 
   function up(event: PointerEvent): void {
+    press?.cancel();
+    press = null;
     pointers.delete(event.pointerId);
     if (pointers.size > 0) {
       if (pointers.size === 0) dragging = false;
@@ -141,6 +243,8 @@
   }
 
   function cancel(): void {
+    press?.cancel();
+    press = null;
     pointers.clear();
     dragging = false;
     dx = 0;
@@ -151,6 +255,10 @@
     if (session === null) return;
     if (event.key === "Escape") {
       event.stopPropagation();
+      if (saveMenu !== null) {
+        saveMenu = null;
+        return;
+      }
       close();
       return;
     }
@@ -171,6 +279,25 @@
     document.body.appendChild(box);
     box.focus({ preventScroll: true });
     return () => box.remove();
+  });
+
+  $effect(() => {
+    const element = menuEl;
+    const anchor = saveMenu;
+    if (element === null || anchor === null) {
+      menuAt = null;
+      return;
+    }
+    menuAt = placeMenu(
+      anchor,
+      { width: element.offsetWidth, height: element.offsetHeight },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
+  });
+
+  onDestroy(() => {
+    press?.cancel();
+    if (photoNoteTimer !== null) clearTimeout(photoNoteTimer);
   });
 
   /** The picture in front is drawn by the action; the neighbours are asked for. */
@@ -235,7 +362,12 @@
       {#if frame !== null}
         <footer class="band">
           <p class="caption">
-            <span class="title">{frame.item.title}</span>
+            <button
+              class="title"
+              aria-label={`Read the article: ${frame.item.title}`}
+              title="Open the article"
+              onclick={openArticle}>{frame.item.title}</button
+            >
             <span class="from">
               {feedNameOf(frame.item)}
               {#if relativeTime(frame.item.timestampUsec, frame.item.published)}
@@ -270,6 +402,27 @@
         </footer>
       {/if}
     </div>
+
+    {#if photoNote !== null}
+      <p class="photonote" role="status">{photoNote}</p>
+    {/if}
+
+    {#if saveMenu !== null && frame !== null}
+      <div
+        class="savemenu"
+        role="menu"
+        aria-label="Picture actions"
+        bind:this={menuEl}
+        style="left: {(menuAt ?? saveMenu).x}px; top: {(menuAt ?? saveMenu).y}px"
+      >
+        <button
+          type="button"
+          class="saveitem"
+          role="menuitem"
+          onclick={() => void saveFromMenu()}>Save to Photos</button
+        >
+      </div>
+    {/if}
   {/if}
 </div>
 
@@ -375,6 +528,61 @@
     color: var(--accent);
   }
 
+  /* The long-press menu: a small fixed card under the finger, clamped to the
+     window by `placeMenu` once it has been measured. */
+  .savemenu {
+    position: fixed;
+    z-index: 62;
+    min-width: 160px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg);
+    color: var(--text);
+    box-shadow: 0 8px 28px rgb(0 0 0 / 28%);
+  }
+
+  .saveitem {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 7px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .saveitem:hover:not(:disabled),
+  .saveitem:focus-visible {
+    background: var(--hover);
+    outline: none;
+  }
+
+  .saveitem:active {
+    background: var(--hover);
+  }
+
+  .photonote {
+    position: fixed;
+    z-index: 61;
+    left: 50%;
+    bottom: calc(var(--safe-bottom, 0px) + 118px);
+    transform: translateX(-50%);
+    margin: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: #000000a6;
+    color: #fff;
+    font-size: 12px;
+    pointer-events: none;
+  }
+
   /* The words get the whole width and the controls sit under them: side by side
      on a phone, four 38px targets left the title truncated to "Boots and Sa…". */
   .band {
@@ -405,9 +613,21 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
     font-size: 14px;
     line-height: 1.3;
+    text-align: left;
     color: var(--text);
+    cursor: pointer;
+  }
+
+  .title:focus-visible {
+    outline: 1px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
   }
 
   .from {

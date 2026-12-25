@@ -15,7 +15,13 @@
  * now".
  */
 import type { BodyPruned, LocalStore } from "../api/local/store";
-import { BODY_MAX_POST, bodiesOverLimit, type BodyKeepMode, type BodyUsage } from "./bodies";
+import {
+  BODY_MAX_POST,
+  bodiesOverLimit,
+  type BodyKeepMode,
+  type BodyUsage,
+} from "./bodies";
+import { DAY_SECONDS } from "./retention";
 import { textLength, type Extracted, type ExtractionCache } from "./extract";
 
 /** What the cache is told, and what it says back. */
@@ -26,6 +32,13 @@ export interface BodyCacheDeps {
   keeping(): boolean;
   /** Bytes allowed on this device. */
   limit(): number;
+  /**
+   * Days after which a saved body is cleared even when there is room; 0 or
+   * absent keeps every copy until the ceiling needs the space.
+   */
+  maxAgeDays?(): number;
+  /** Seconds since the epoch. Only tests pass this; the store's clock is real. */
+  now?(): number;
   /**
    * Bodies a pane is drawing right now. They survive an eviction pass even when
    * that leaves the library over its ceiling: a blank article is worse than a
@@ -114,13 +127,19 @@ export function createBodyCache(deps: BodyCacheDeps): BodyCache {
         const measured = await library.bodyUsage();
         count = measured.count;
         bytes = measured.bytes;
-        if (!bodiesOverLimit(measured, deps.limit())) {
+        const days = deps.maxAgeDays?.() ?? 0;
+        const ageCutoff =
+          days > 0 ? (deps.now?.() ?? Math.floor(Date.now() / 1000)) - days * DAY_SECONDS : undefined;
+        if (!bodiesOverLimit(measured, deps.limit()) && ageCutoff === undefined) {
           report();
           return usage();
         }
         const keep = new Set(deps.onScreen());
         if (writing !== undefined) keep.add(writing);
-        const pruned = await library.pruneBodies(deps.limit(), { keep });
+        const pruned = await library.pruneBodies(deps.limit(), {
+          keep,
+          ...(ageCutoff === undefined ? {} : { before: ageCutoff }),
+        });
         count = pruned.count;
         bytes = pruned.bytes;
         deps.cleared?.(pruned);

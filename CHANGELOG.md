@@ -4,6 +4,48 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.53] — 2026-12-25
+
+### Added
+
+- **Source rows gather a site's feeds below Buzz.** The sidebar groups feeds by site
+  into a Source section between Buzz and Videos. Single-tap Source expands its feeds
+  and single-tap a feed opens its posts inline; double-tap opens the source in pane two.
+  Categories are ranked by feed count, feeds by article count, and the same grouping
+  works in one-pane mode on a phone.
+- **Buzz now unfolds inline on a one-pane phone**, matching the desktop: tapping a
+  topic expands its feeds and a feed expands its posts.
+- **Retention controls in Saved text.** Settings now offers Forget old text: keep read
+  posts or drop them after reading, and delete old posts never, after 7, 30, 90 or
+  365 days. A separate age limit applies to full articles. Keep everything stays the
+  default, and retention runs at the next refresh without touching starred or kept posts.
+- **Tap the image title in the fullscreen viewer to open its article.**
+- **Long-press an image in the fullscreen viewer to Save to Photos** through the same
+  photo-save path the zoomed reader uses; the menu opens beneath the finger.
+- **Reverse-chronological sort toggle in pane two** beside the star filter, with the
+  current order announced in its label.
+- **Left swipe re-enters the post just left on a phone**, in both the sliding stack and
+  the one-pane walk, falling back to the first post when that post has left the list.
+
+### Changed
+
+- **Grid tiles split their tap targets.** Tapping the picture opens the fullscreen
+  viewer; tapping the title or body opens the article.
+- **The full-article switch moved to the phone's top bar.** In the article view it takes
+  Sync's seat beside Settings and Add feed, with a changing Full article / Feed text
+  label and busy state. The arrangement switch is hidden in the single-pane article
+  view, and the controls have larger tap targets and clearer pressed feedback.
+- **The phone article toolbar respects the home indicator** and keeps its controls on
+  one row.
+
+### Fixed
+
+- **The iPhone share sheet opens as a normal page sheet**, not a squished popover;
+  popover anchoring is now iPad-only, and a lead image is fetched off the main thread
+  before presenting. Sharing from a phone uses the native system sheet.
+- **Collapsing a pinned category keeps its scroll position** instead of jumping above
+  the list.
+
 ## [0.6.52] — 2026-12-24
 
 ### Added

@@ -32,6 +32,7 @@ import type {
   ImageRow,
   MetaRow,
   PositionRow,
+  PrunedEntryRow,
   RedirectRow,
 } from "./schema";
 import {
@@ -39,6 +40,12 @@ import {
   type BodyRecord,
   type BodyUsage,
 } from "../../lib/bodies";
+import {
+  planBodyAge,
+  planEntryRetention,
+  type EntryRetentionPolicy,
+  type EntryRetentionRecord,
+} from "../../lib/retention";
 import {
   planPictureEviction,
   type PictureRecord,
@@ -117,10 +124,12 @@ export interface ExtractionSaved {
   added: boolean;
 }
 
-/** What one pass of the budget deleted. */
+/** What one pass of the saved-text retention deleted. */
 export interface BodyPruned {
-  /** How many bodies went. */
+  /** How many bodies went, by age and by the space ceiling together. */
   dropped: number;
+  /** How many of those were past the age limit rather than over the ceiling. */
+  byAge: number;
   /** Bytes they freed. */
   freed: number;
   /** What is still kept after the pass. */
@@ -129,6 +138,16 @@ export interface BodyPruned {
   bytes: number;
   /** True when everything left is protected: the limit was not reachable. */
   overLimit: boolean;
+}
+
+/** What one pass of post retention forgot. */
+export interface EntryPruned {
+  /** How many stored posts were removed from the library's index. */
+  dropped: number;
+  /** How many went because they had been read. */
+  byRead: number;
+  /** How many went because they were past the age limit. */
+  byAge: number;
 }
 
 /** One picture, as the cache hands it over: a downscaled copy and where it came from. */
@@ -781,6 +800,9 @@ export class LocalStore {
     }
 
     const entries = (await this.db.all<EntryRow>("entries")).filter((row) => row.feed === url);
+    const graves = (await this.db.all<PrunedEntryRow>("pruned_entries")).filter(
+      (row) => row.feed === url,
+    );
     await this.db.write([
       { type: "delete", table: "feeds", key: url },
       { type: "delete", table: "positions", key: `feed/${url}` },
@@ -788,6 +810,11 @@ export class LocalStore {
       ...entries.map((row) => ({
         type: "delete" as const,
         table: "extractions" as const,
+        key: row.key,
+      })),
+      ...graves.map((row) => ({
+        type: "delete" as const,
+        table: "pruned_entries" as const,
         key: row.key,
       })),
     ]);
@@ -912,6 +939,13 @@ export class LocalStore {
         superseded_by: null,
       });
     }
+
+    // A remembered grave wins over the feed that keeps offering the post: this
+    // is the whole reason `pruned_entries` exists. Nothing is reported as
+    // stored or added for a post the reader already asked to forget.
+    const graves = await this.db.getMany<PrunedEntryRow>("pruned_entries", [...rows.keys()]);
+    for (const grave of graves) rows.delete(grave.key);
+    if (rows.size === 0) return { stored: 0, added: 0 };
 
     const before = new Map(
       (await this.db.getMany<EntryRow>("entries", [...rows.keys()])).map((row) => [row.key, row]),
@@ -1107,6 +1141,58 @@ export class LocalStore {
   }
 
   /**
+   * The one pass over the stored-post index: forget what the reader asked to
+   * forget, and remember each grave so the next feed poll cannot restore it.
+   *
+   * Options default to the safe answer — keep everything — so a caller that only
+   * knows a new setting value cannot accidentally clear the library by omitting
+   * a flag. `now` is injectable so the suite can pin a date and test both sides
+   * of the age boundary without waiting a day.
+   */
+  async pruneEntries(
+    options: EntryRetentionPolicy & { keep?: Iterable<string>; now?: number } = {
+      dropRead: false,
+      maxAgeDays: 0,
+    },
+  ): Promise<EntryPruned> {
+    const dropRead = options.dropRead === true;
+    const maxAgeDays = options.maxAgeDays ?? 0;
+    if (!dropRead && !(maxAgeDays > 0)) return { dropped: 0, byRead: 0, byAge: 0 };
+
+    const now = options.now ?? seconds();
+    const rows = await this.db.all<EntryRow>("entries");
+    const records: EntryRetentionRecord[] = rows.map((row) => ({
+      itemId: row.key,
+      read: row.read === 1,
+      starred: row.starred === 1,
+      superseded: (row.superseded_by ?? null) !== null,
+      published: row.published,
+      storedAt: row.stored_at,
+    }));
+    const plan = planEntryRetention(records, {
+      dropRead,
+      maxAgeDays,
+      nowSeconds: now,
+      ...(options.keep === undefined ? {} : { keep: options.keep }),
+    });
+    if (plan.drop.length === 0) return { dropped: 0, byRead: 0, byAge: 0 };
+
+    const byKey = new Map(rows.map((row) => [row.key, row]));
+    const writes: WriteOperation[] = [];
+    for (const key of plan.drop) {
+      writes.push({ type: "delete", table: "entries", key });
+      writes.push({ type: "delete", table: "extractions", key });
+      writes.push({
+        type: "put",
+        table: "pruned_entries",
+        row: { key, feed: byKey.get(key)?.feed ?? null, pruned_at: now },
+      });
+    }
+    await this.db.write(writes);
+    return { dropped: plan.drop.length, byRead: plan.byRead, byAge: plan.byAge };
+  }
+
+  /**
    * The two flags of every stored article, in one pass.
    *
    * Device sync asks a question about the whole library at once — which marks
@@ -1264,36 +1350,56 @@ export class LocalStore {
   }
 
   /**
-   * Deletes bodies until the library is back under `limitBytes`.
+   * Deletes bodies past the age limit and then enough to get back under the
+   * byte ceiling.
    *
-   * Least recently used first, and only as many as the ceiling needs. `keep` is
-   * what must survive this pass — the posts a pane is drawing right now, and the
-   * one just written — and when honouring it leaves the library over the limit,
-   * the answer says `overLimit` rather than deleting the article on screen.
+   * `before` is a cutoff in seconds (`extracted_at`): a kept body fetched at or
+   * before then is cleared even when there is plenty of room, which is the
+   * optional age the reader chooses. `keep` is what must survive either pass —
+   * the posts a pane is drawing right now, and the one just written — and when
+   * honouring it leaves the library over the limit, the answer says `overLimit`
+   * rather than deleting the article on screen.
    *
    * Only `extractions` rows go: a body is a copy, and deleting one never touches
    * the subscription, the post or the fact that it was read.
    */
   async pruneBodies(
     limitBytes: number,
-    options: { keep?: Iterable<string> } = {},
+    options: { keep?: Iterable<string>; before?: number } = {},
   ): Promise<BodyPruned> {
     const kept = await this.bodies();
-    const plan = planBodyEviction(kept, {
+    const old = new Set(
+      options.before === undefined
+        ? []
+        : planBodyAge(kept, {
+            beforeSeconds: options.before,
+            ...(options.keep === undefined ? {} : { keep: options.keep }),
+          }),
+    );
+    const survivors = kept.filter((body) => !old.has(body.itemId));
+    const plan = planBodyEviction(survivors, {
       limitBytes,
       keep: options.keep,
     });
-    if (plan.drop.length > 0) {
+    const drop = [...old, ...plan.drop];
+    if (drop.length > 0) {
       await this.db.write(
-        plan.drop.map((key) => ({ type: "delete" as const, table: "extractions" as const, key })),
+        drop.map((key) => ({ type: "delete" as const, table: "extractions" as const, key })),
       );
     }
+    let initial = 0;
+    for (const body of kept) initial += Math.max(0, body.bytes);
+    const dropped = new Set(drop);
+    const remaining = kept
+      .filter((body) => !dropped.has(body.itemId))
+      .reduce((sum, body) => sum + Math.max(0, body.bytes), 0);
     return {
-      dropped: plan.drop.length,
-      freed: plan.freed,
-      count: kept.length - plan.drop.length,
-      bytes: plan.remaining,
-      overLimit: plan.overLimit,
+      dropped: drop.length,
+      byAge: old.size,
+      freed: initial - remaining,
+      count: kept.length - drop.length,
+      bytes: remaining,
+      overLimit: remaining > Math.max(0, limitBytes),
     };
   }
 

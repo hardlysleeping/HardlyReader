@@ -25,6 +25,10 @@
  *      title, the link and the lead picture — and only on the iOS app, never on
  *      the desktop window.
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import {
   copyHost,
   copyText,
@@ -34,6 +38,8 @@ import {
   shareHost,
   sharePayload,
 } from "../../src/lib/share.ts";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 let checks = 0;
 let failures = 0;
@@ -402,6 +408,23 @@ check("a context with no sheet says so", shareHost().share === null);
 // ... and no clipboard either, so a copy is honest about failing.
 check("a context with no window is not secure", copyHost().secure === false);
 check("and a copy there fails rather than throwing", (await copyText("x")) === false);
+
+// The Swift presenter: the iPhone keeps the system's own page sheet, while the
+// iPad-only popover anchor prevents the crash on tablets without turning the
+// phone's sheet into a tiny anchored popup.
+const shareSwift = readFileSync(join(root, "src-tauri/ios/ShareSheet.swift"), "utf8");
+check("the Swift side exports the share symbol", shareSwift.includes('@_cdecl("hardlyreader_share")'));
+check("and its marker survives stripping", shareSwift.includes('"hardlyreader-share-sheet-1"'));
+check(
+  "only an iPad anchors the share sheet as a popover",
+  /UIDevice\.current\.userInterfaceIdiom == \.pad,\s*\n\s*let popover = controller\.popoverPresentationController/.test(shareSwift) &&
+    !/if let popover = controller\.popoverPresentationController/.test(shareSwift),
+);
+check(
+  "and the iPhone sheet is not forced into a popover style",
+  !/modalPresentationStyle\s*=\s*\.popover/.test(shareSwift) &&
+    /presenter\.present\(controller, animated: true\)/.test(shareSwift),
+);
 
 check("the unit suite itself stays in step", typeof globalThis.document === "undefined");
 
