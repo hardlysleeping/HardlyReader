@@ -176,7 +176,7 @@ check(
   check("tapping it open loads the list", /void videos\.open\(\);/.test(toggle));
   check("tapping it again closes it", /if \(videos\.active\) \{\s*videos\.close\(\);\s*return;/.test(toggle));
   check("opening Videos closes Buzz first", () =>
-    /if \(buzz\.active \|\| buzz\.sectionOpen\) buzz\.close\(\);/.test(toggle) &&
+    /if \(buzz\.active \|\| buzz\.sectionOpen\) \{\s*buzz\.close\(\);/.test(toggle) &&
     toggle.indexOf("buzz.close()") < toggle.indexOf("videos.open()"),
   );
   check("a phone is taken to the video list", /layout\.device === "phone"\) mobileNav\.show\(2\)/.test(toggle));

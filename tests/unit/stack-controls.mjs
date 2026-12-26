@@ -515,7 +515,7 @@ check(
     // One ReaderPane, one ArticleList, each in its own slot: a post read in the
     // list grows inside the list, so there is no second article drawn anywhere.
     "each pane is mounted once, in its own slot, whatever the mode",
-    (main.match(/<ArticleList[ \/]/g) ?? []).length === 1 &&
+    (main.match(/<ArticleList\b/g) ?? []).length === 1 &&
       // `<ReaderPane` then attributes, possibly across lines: the prop list is
       // longer than one line now that the walk passes `floatingBack`.
       (main.match(/<ReaderPane\b/g) ?? []).length === 1 &&

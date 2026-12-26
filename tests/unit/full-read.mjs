@@ -34,7 +34,7 @@ const reader = read("src/state/reader.svelte.ts");
 const button = pane.slice(pane.indexOf('class="icon full"'), pane.indexOf("</button>", pane.indexOf('class="icon full"')));
 
 check("the button is in the article toolbar", /header class="toolbar"/.test(pane) && pane.indexOf('class="icon full"') > pane.indexOf('class="toolbar"'));
-check("it is only offered for a page that can be fetched", /\{#if link && canExtract\(link\)\}/.test(pane));
+check("it is only offered for a page that can be fetched", /\{#if link && canExtract\(link\) && !phoneArticleHeader\}/.test(pane));
 check("it says what pressing it does, both ways", /aria-label=\{showingArticle \? "Show what the feed sent" : "Load the full article"\}/.test(button));
 check("it reads as pressed while the full text is up", /aria-pressed=\{showingArticle\}/.test(button) && /class:on=\{showingArticle\}/.test(button));
 check("it shows that a page is being fetched", /aria-busy=\{fetching\}/.test(button) && /\{fetching \? "⋯" : "¶"\}/.test(button));
@@ -109,7 +109,7 @@ check("the extractor still owns the policy", /export function chooseBody/.test(e
 // box: ★ at the row's 13px reads as a speck beside ● and ⇣. It gets a bigger
 // glyph and a wider box, and the row's height does not move with it.
 {
-  const star = /\.star \{[^}]*\}/.exec(pane)?.[0] ?? "";
+  const star = /\n\s*\.star \{[^}]*\}/.exec(pane)?.[0] ?? "";
   const icon = /\.icon \{[^}]*\}/.exec(pane)?.[0] ?? "";
   const size = (rule) => Number(/(?:^|;|\s)font-size: (\d+)px/.exec(rule)?.[1] ?? 0);
   check("the star is drawn larger than the toolbar's own type", size(star) > size(icon) && size(star) >= 17, `${size(star)} against ${size(icon)}`);

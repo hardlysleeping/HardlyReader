@@ -284,6 +284,7 @@ const readerModule = buildRunes("src/state/reader.svelte.ts", "reader.svelte.ts"
   ['"../api/aggregate"', absolute("src/api/aggregate.ts")],
   ['"../lib/feed-groups"', absolute("src/lib/feed-groups.ts")],
   ['"../lib/reading-list"', absolute("src/lib/reading-list.ts")],
+  ['"../lib/sources"', absolute("src/lib/sources.ts")],
   ['"../lib/dwell"', absolute("src/lib/dwell.ts")],
   ['"../lib/contextmenu"', absolute("src/lib/contextmenu.ts")],
   ['"../lib/sync-progress"', absolute("src/lib/sync-progress.ts")],

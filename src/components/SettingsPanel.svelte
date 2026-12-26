@@ -692,7 +692,7 @@
   }
 
   .update-feeds:active:not(:disabled) {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
 
   .update-feeds:disabled {

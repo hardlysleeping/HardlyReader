@@ -2341,7 +2341,6 @@
               data-drop-cat-row={category.id}
               data-drop-cat-next={reader.categories[index + 1]?.id ?? null}
               data-drop-head={category.label}
-              data-drop-head-prev={reader.categories[index - 1]?.label ?? ""}
               data-drop-head-first={gridOpen ? (category.feeds[0]?.id ?? "") : ""}
               onclick={() => toggleGridCard(category)}
               aria-expanded={gridOpen}

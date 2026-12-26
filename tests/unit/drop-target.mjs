@@ -301,5 +301,44 @@ check(
     /blockAttr: "data-drag-block"/.test(read("src/components/Sidebar.svelte")),
 );
 
+// ---------------------------------------------------------------------------
+// A category tile in the grid is one folder, never "the folder above it"
+// ---------------------------------------------------------------------------
+
+{
+  const tile = el(
+    {
+      "data-drop-head": "Tech",
+      "data-drop-cat": "Tech",
+      "data-drop-head-first": "",
+    },
+    rect(100, 44),
+  );
+  const upper = dropTargetAt(10, 104, undefined, at(tile));
+  check("a collapsed tile's top half files into that tile, not the one before", upper?.target === "Tech", upper);
+  check("...at the tile's end, since its rows are not shown yet", upper?.before === null, upper);
+  const lower = dropTargetAt(10, 136, undefined, at(tile));
+  check("its bottom half files into the same tile", lower?.target === "Tech", lower);
+
+  const opened = el(
+    {
+      "data-drop-head": "Tech",
+      "data-drop-cat": "Tech",
+      "data-drop-head-first": "t1",
+    },
+    rect(100, 44),
+  );
+  const openedUpper = dropTargetAt(10, 104, undefined, at(opened));
+  check("an open tile's top half stays in its folder", openedUpper?.target === "Tech", openedUpper);
+  check("...at its first row", openedUpper?.before === "t1", openedUpper);
+
+  const block = el({ "data-drop-section": "Tech" }, rect(100, 120), {
+    "[data-drop-head]": tile,
+    "[data-drop-feed]": [],
+  });
+  const above = dropTargetAt(10, 112, undefined, at(block));
+  check("a tile's own space above its title still belongs to the tile", above?.target === "Tech", above);
+}
+
 console.log(`${checks} checks, ${failures} failure(s)`);
 if (failures > 0) process.exitCode = 1;

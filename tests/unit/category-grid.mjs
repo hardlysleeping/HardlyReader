@@ -194,7 +194,7 @@ check(
     /data-drop-cat-row=\{category\.id\}/.test(tileHead) &&
     /data-drop-cat-next=\{reader\.categories\[index \+ 1\]\?\.id \?\? null\}/.test(tileHead) &&
     /data-drop-head=\{category\.label\}/.test(tileHead) &&
-    /data-drop-head-prev=\{reader\.categories\[index - 1\]\?\.label \?\? ""\}/.test(tileHead) &&
+    !/data-drop-head-prev=/.test(tileHead) &&
     /data-drop-head-first=\{gridOpen \? \(category\.feeds\[0\]\?\.id \?\? ""\) : ""\}/.test(tileHead) &&
     /class:drop-end=\{drop !== null &&\s*drop\.target === category\.label &&\s*drop\.before === null &&\s*\(!gridOpen \|\| category\.feeds\.length === 0\)\}/.test(
       tileHead,
