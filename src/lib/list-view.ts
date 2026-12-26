@@ -184,8 +184,17 @@ export function clampCurve(value: unknown): number {
   return Math.min(ROW_CURVE.max, Math.max(ROW_CURVE.min, Math.round(value)));
 }
 
+/** The shape of pane 1's category block: ordinary rows or expanded tiles. */
+export const CATEGORY_VIEW_DEFAULT: CategoryView = "rows";
+
+export type CategoryView = "rows" | "grid";
+
 export function isListView(value: unknown): value is ListView {
   return typeof value === "string" && (LIST_VIEWS as readonly string[]).includes(value);
+}
+
+export function isCategoryView(value: unknown): value is CategoryView {
+  return value === "rows" || value === "grid";
 }
 
 /**

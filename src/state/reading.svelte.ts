@@ -17,12 +17,14 @@ import {
 } from "../lib/article-filter";
 import {
   CARD_SIZE_DEFAULT,
+  CATEGORY_VIEW_DEFAULT,
   CURVE_DEFAULT,
   CURVE_PILL_WAS,
   FLUSH_THUMB_DEFAULT,
   clampCurve,
   GRID_COLUMNS_DEFAULT,
   isCardSize,
+  isCategoryView,
   isGridColumns,
   isListView,
   isRowEnd,
@@ -35,6 +37,7 @@ import {
   type TurnEdge,
   type TurnSide,
   type CardSize,
+  type CategoryView,
   type GridColumns,
   type ListView,
 } from "../lib/list-view";
@@ -132,6 +135,9 @@ class ReadingState {
    * looks the way it always did until it is told otherwise.
    */
   listView = $state<ListView>(LIST_VIEW_DEFAULT);
+
+  /** Pane 1's category block as ordinary rows or as tiles. */
+  categoryView = $state<CategoryView>(CATEGORY_VIEW_DEFAULT);
 
   /**
    * Whether a tapped row is read in the posts column itself.
@@ -317,6 +323,7 @@ class ReadingState {
     this.starFilter = STAR_FILTER_DEFAULT;
     this.reverseOrder = false;
     this.listView = LIST_VIEW_DEFAULT;
+    this.categoryView = CATEGORY_VIEW_DEFAULT;
     this.readInPane = false;
     this.rowsEnd = ROW_END_DEFAULT;
     this.curvePill = CURVE_DEFAULT.pill;
@@ -370,6 +377,7 @@ class ReadingState {
       starFilter: this.starFilter,
       reverseOrder: this.reverseOrder,
       listView: this.listView,
+      categoryView: this.categoryView,
       readInPane: this.readInPane,
       rowsEnd: this.rowsEnd,
       curvePill: this.curvePill,
@@ -426,6 +434,7 @@ class ReadingState {
       if (saved.articleFilter === "starred") this.starFilter = "starred";
     }
     if (isListView(saved.listView)) this.listView = saved.listView;
+    if (isCategoryView(saved.categoryView)) this.categoryView = saved.categoryView;
     if (typeof saved.readInPane === "boolean") this.readInPane = saved.readInPane;
     if (isRowEnd(saved.rowsEnd)) this.rowsEnd = saved.rowsEnd;
     // The pill's shipped radius came down from 24 to 10; a stored 24 is that
@@ -534,6 +543,12 @@ class ReadingState {
   setListView(view: ListView): void {
     if (!isListView(view) || this.listView === view) return;
     this.listView = view;
+    this.save();
+  }
+
+  setCategoryView(view: CategoryView): void {
+    if (!isCategoryView(view) || this.categoryView === view) return;
+    this.categoryView = view;
     this.save();
   }
 

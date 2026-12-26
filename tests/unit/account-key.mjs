@@ -373,6 +373,65 @@ function buildReadingModule() {
   }
 }
 
+// --- the category view preference, through the real reading store -----------
+// The pane-1 rows/grid choice lives in the reading namespace with the rest of
+// the reading preferences, and invalid saved values fall back to rows.
+{
+  const readingModule = buildReadingModule();
+  let launches = 0;
+  const storage = memoryStore();
+  const original = globalThis.localStorage;
+  globalThis.localStorage = storage;
+
+  const launch = async (account) => {
+    storage.setItem(SESSION_KEY, JSON.stringify(account));
+    const url = `${readingModule}?category-view=${(launches += 1)}`;
+    const { reading } = await import(url);
+    reading.load();
+    return reading;
+  };
+
+  try {
+    const first = await launch(ONE);
+    check("a fresh reading store opens on rows", first.categoryView === "rows", first.categoryView);
+
+    first.setCategoryView("grid");
+    check(
+      "setCategoryView writes the reading blob",
+      storage.getItem(scopedKey("hardlyreader.reading.v1", DEVICE_IDENTITY))?.includes('"categoryView":"grid"') === true,
+      storage.getItem(scopedKey("hardlyreader.reading.v1", DEVICE_IDENTITY)),
+    );
+    check("snapshot carries the category view", first.snapshot().categoryView === "grid", String(first.snapshot().categoryView));
+
+    const second = await launch(TWO);
+    check("another feed account on the device reads the same category view", second.categoryView === "grid", second.categoryView);
+
+    second.adopt({ categoryView: "grid" });
+    check("adopt applies a valid category view", second.categoryView === "grid", second.categoryView);
+    second.adopt({ categoryView: "tiles" });
+    check("adopt rejects an invalid category view and resolves to rows", second.categoryView === "rows", second.categoryView);
+
+    writeSettings(storage, "hardlyreader.reading.v1", JSON.stringify({ categoryView: "tiles", listView: "cards" }));
+    const corrupt = await launch(ONE);
+    check(
+      "a corrupt stored category view resolves to rows without disturbing other reading settings",
+      corrupt.categoryView === "rows" && corrupt.listView === "cards",
+      `${corrupt.categoryView}/${corrupt.listView}`,
+    );
+
+    writeSettings(storage, "hardlyreader.reading.v1", JSON.stringify({ listView: "grid" }));
+    const missing = await launch(ONE);
+    check(
+      "a missing stored category view resolves to rows",
+      missing.categoryView === "rows" && missing.listView === "grid",
+      `${missing.categoryView}/${missing.listView}`,
+    );
+  } finally {
+    if (original === undefined) delete globalThis.localStorage;
+    else globalThis.localStorage = original;
+  }
+}
+
 // --- the layout, through the real store -------------------------------------
 // The layout is read at import, before anything renders, so the scope has to be
 // found the same way there as everywhere else: never the feed account, the person
