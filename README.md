@@ -70,11 +70,11 @@ docker run -d --name hardlyreader -p 8080:8080 \
 ```
 
 Every release publishes three tags to GHCR — `latest`, the minor line (`0.6`) and the exact version
-(`0.6.22`). Pin the version if you would rather not move with the newest build:
+(`0.6.49`). Pin the version if you would rather not move with the newest build:
 
 ```sh
 docker run -d --name hardlyreader -p 8080:8080 \
-  ghcr.io/hardlysleeping/hardlyreader:0.6.22
+  ghcr.io/hardlysleeping/hardlyreader:0.6.49
 ```
 
 The image is the browser build on nginx: ~100 MB, nothing to configure, no state on disk. Updating
@@ -320,8 +320,8 @@ release that carried only the AppImage has shipped here before. `scripts/release
 is what stops that:
 
 ```sh
-scripts/release.sh 0.6.8 --ipa path/to/HardlyReader-unsigned.ipa --dry-run
-scripts/release.sh 0.6.8 --ipa path/to/HardlyReader-unsigned.ipa
+scripts/release.sh 0.6.49 --ipa path/to/HardlyReader-unsigned.ipa --dry-run
+scripts/release.sh 0.6.49 --ipa path/to/HardlyReader-unsigned.ipa
 ```
 
 It collects the bundles, checks each one exists, is close to the size it should
