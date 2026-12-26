@@ -540,6 +540,11 @@
     return streamId === category.id || category.feeds.some((feed) => feed.id === streamId);
   }
 
+  /** A DOM-safe id for a category's card body, usable in aria-controls. */
+  function gridCardId(category: CategoryGroup): string {
+    return `cat-card-${encodeURIComponent(category.id)}`;
+  }
+
   /**
    * Opening a card in one pane folds any unrelated inline stream first, so two
    * large unfolded lists never stack. A stream owned by this category stays.
@@ -559,6 +564,17 @@
     if (inlinePosts) clearGridUnrelatedStream(category);
   }
 
+  /** Closing a card clears an inline stream only when that card owns it. */
+  function closeGridCard(category: CategoryGroup): void {
+    gridOpenCategoryId = null;
+    const stream = reader.expandedFeedId;
+    if (stream !== null && gridCategoryOwnsFeed(category, stream)) {
+      reader.setExpandedFeed(null);
+      treeBeforeUnfold = null;
+      pinnedAt = 0;
+    }
+  }
+
   /** A tile heading: one press expands its card, pressing the open one closes it. */
   function toggleGridCard(category: CategoryGroup): void {
     if (categoryDrag.justDropped()) return;
@@ -567,13 +583,7 @@
       return;
     }
     if (gridOpenCategoryId === category.id) {
-      gridOpenCategoryId = null;
-      const stream = reader.expandedFeedId;
-      if (stream !== null && gridCategoryOwnsFeed(category, stream)) {
-        reader.setExpandedFeed(null);
-        treeBeforeUnfold = null;
-        pinnedAt = 0;
-      }
+      closeGridCard(category);
       return;
     }
     openGridCard(category);
@@ -597,10 +607,12 @@
     void anchorCategory(category);
   }
 
-  /** Leaving grid discards its transient card without touching row folds. */
+  /** Leaving grid closes its transient card and clears only streams it owns. */
   $effect(() => {
     if (reading.categoryView !== "grid" && gridOpenCategoryId !== null) {
-      gridOpenCategoryId = null;
+      const openCategory = reader.categories.find((category) => category.id === gridOpenCategoryId);
+      if (openCategory) closeGridCard(openCategory);
+      else gridOpenCategoryId = null;
     }
   });
 
@@ -1658,8 +1670,8 @@
   </div>
     <!-- Categories as rows or as tiles. A display choice, not arrangement:
          switching never touches a fold, a pin or hidden state. The glyph is
-         the view it is showing (pressed = tiles); the label and title name the
-         view the press switches to. -->
+         the view the press switches to; the label and title name that same
+         view. -->
     <button
       class="category-view"
       aria-pressed={reading.categoryView === "grid"}
@@ -1669,14 +1681,14 @@
     >
       {#if reading.categoryView === "grid"}
         <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M1.5 4h1.2M5 4h9M1.5 8h1.2M5 8h9M1.5 12h1.2M5 12h9" />
+        </svg>
+      {:else}
+        <svg viewBox="0 0 16 16" aria-hidden="true">
           <rect x="1.5" y="1.5" width="5" height="5" rx="1" />
           <rect x="9.5" y="1.5" width="5" height="5" rx="1" />
           <rect x="1.5" y="9.5" width="5" height="5" rx="1" />
           <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
-        </svg>
-      {:else}
-        <svg viewBox="0 0 16 16" aria-hidden="true">
-          <path d="M1.5 4h1.2M5 4h9M1.5 8h1.2M5 8h9M1.5 12h1.2M5 12h9" />
         </svg>
       {/if}
     </button>
@@ -2320,7 +2332,7 @@
               class:drop-end={drop !== null &&
                 drop.target === category.label &&
                 drop.before === null &&
-                category.feeds.length === 0}
+                (!gridOpen || category.feeds.length === 0)}
               class:drop-cat-before={catDrop !== null && catDrop.before === category.id}
               class:drop-cat-end={catDrop !== null &&
                 catDrop.before === null &&
@@ -2330,10 +2342,10 @@
               data-drop-cat-next={reader.categories[index + 1]?.id ?? null}
               data-drop-head={category.label}
               data-drop-head-prev={reader.categories[index - 1]?.label ?? ""}
-              data-drop-head-first={category.feeds[0]?.id ?? ""}
+              data-drop-head-first={gridOpen ? (category.feeds[0]?.id ?? "") : ""}
               onclick={() => toggleGridCard(category)}
               aria-expanded={gridOpen}
-              aria-controls={`cat-card-${category.id}`}
+              aria-controls={gridOpen ? gridCardId(category) : undefined}
               onpointerenter={() => reader.prefetchStream(category.id)}
               onfocus={() => reader.prefetchStream(category.id)}
               oncontextmenu={(event) => onCategoryContextMenu(event, category)}
@@ -2365,7 +2377,7 @@
               <span class="count">{reader.countFor(category.id)}</span>
             </button>
             {#if gridOpen}
-              <div class="cat-card" id={`cat-card-${category.id}`}>
+              <div class="cat-card" id={gridCardId(category)}>
                 {#if inlinePosts && expandedFeed === category.id}
                   <ArticleList nested />
                 {/if}

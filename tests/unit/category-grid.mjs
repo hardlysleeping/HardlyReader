@@ -86,6 +86,17 @@ check(
   "pressing it writes the preference",
   flat(toggle).includes('onclick={() => reading.setCategoryView(reading.categoryView === "grid" ? "rows" : "grid")}'),
 );
+check(
+  "the toggle glyph shows the destination view",
+  (() => {
+    const gridMode = toggle.slice(
+      toggle.indexOf('{#if reading.categoryView === "grid"}'),
+      toggle.indexOf("{:else}"),
+    );
+    const rowsMode = toggle.slice(toggle.indexOf("{:else}"), toggle.indexOf("{/if}"));
+    return /<path/.test(gridMode) && /<rect/.test(rowsMode);
+  })(),
+);
 
 // --- the collapsed tile grid -------------------------------------------------
 
@@ -154,7 +165,7 @@ check(
 );
 check(
   "the tile heading does not reuse the row double-tap opener",
-  toggle.length >= 0 && // keep the slice check below on the grid branch
+  toggle.length > 0 &&
     gridBranch.length > 0 &&
     !/clickCategory\s*\(/.test(gridBranch) &&
     !/lastCategoryTap/.test(gridBranch),
@@ -184,7 +195,10 @@ check(
     /data-drop-cat-next=\{reader\.categories\[index \+ 1\]\?\.id \?\? null\}/.test(tileHead) &&
     /data-drop-head=\{category\.label\}/.test(tileHead) &&
     /data-drop-head-prev=\{reader\.categories\[index - 1\]\?\.label \?\? ""\}/.test(tileHead) &&
-    /data-drop-head-first=\{category\.feeds\[0\]\?\.id \?\? ""\}/.test(tileHead) &&
+    /data-drop-head-first=\{gridOpen \? \(category\.feeds\[0\]\?\.id \?\? ""\) : ""\}/.test(tileHead) &&
+    /class:drop-end=\{drop !== null &&\s*drop\.target === category\.label &&\s*drop\.before === null &&\s*\(!gridOpen \|\| category\.feeds\.length === 0\)\}/.test(
+      tileHead,
+    ) &&
     /data-cat-section=\{category\.id\}/.test(tileHead) &&
     /data-cat-next=\{reader\.categories\[index \+ 1\]\?\.id \?\? null\}/.test(tileHead) &&
     /data-drag-block/.test(tileHead),
@@ -199,8 +213,13 @@ check(
 check(
   "the tile heading announces expansion and points at a stable card body",
   flat(gridBranch).includes("aria-expanded={gridOpen}") &&
-    flat(gridBranch).includes("aria-controls={`cat-card-${category.id}`}") &&
-    flat(gridBranch).includes("id={`cat-card-${category.id}`}") &&
+    flat(gridBranch).includes("aria-controls={gridOpen ? gridCardId(category) : undefined}") &&
+    flat(gridBranch).includes("id={gridCardId(category)}") &&
+    flat(cardBranch).includes('<div class="cat-card" id={gridCardId(category)}>') &&
+    /function gridCardId\(category: CategoryGroup\): string \{\s*return `cat-card-\$\{encodeURIComponent\(category\.id\)\}`;\s*\}/.test(
+      flat(fnBody("gridCardId")),
+    ) &&
+    !flat(gridBranch).includes("aria-controls={`cat-card-") &&
     !/gridOpenCategoryId/.test(rule(".cat-card")),
 );
 check(
@@ -209,7 +228,9 @@ check(
 );
 check(
   "a different tile replaces the open card; the open tile closes it",
-  /if \(gridOpenCategoryId === category\.id\) \{[\s\S]{0,700}gridOpenCategoryId = null;/.test(fnBody("toggleGridCard")) &&
+  /if \(gridOpenCategoryId === category\.id\) \{[\s\S]{0,160}closeGridCard\(category\);\s*return;/.test(
+    flat(fnBody("toggleGridCard")),
+  ) &&
     /gridOpenCategoryId = category\.id;/.test(fnBody("openGridCard")) &&
     /openGridCard\(category\);/.test(fnBody("toggleGridCard")) &&
     !/gridOpenCategoryId\s*=\s*\[|gridOpenCategoryId.*new Set/.test(sidebar),
@@ -256,8 +277,18 @@ check(
     !/toggleCategory|collapsedCategories/.test(fnBody("openGridCategoryPosts")),
 );
 check(
-  "switching to rows clears the transient card, so returning starts closed",
-  /reading\.categoryView !== "grid"[\s\S]{0,80}gridOpenCategoryId = null;/.test(sidebar),
+  "leaving grid closes an open card and clears a stream it owns",
+  (() => {
+    const at = sidebar.indexOf('reading.categoryView !== "grid"');
+    const block = at >= 0 ? sidebar.slice(at, sidebar.indexOf("});", at)) : "";
+    const flatBlock = flat(block);
+    return (
+      /gridOpenCategoryId !== null/.test(flatBlock) &&
+      /reader\.categories\.find\(\(category\) => category\.id === gridOpenCategoryId\)/.test(flatBlock) &&
+      /closeGridCard\(openCategory\)/.test(flatBlock) &&
+      /else[\s\S]{0,80}gridOpenCategoryId = null;/.test(flatBlock)
+    );
+  })(),
 );
 check(
   "opening a card clears an inline stream owned by another row",
@@ -270,14 +301,23 @@ check(
     /if \(inlinePosts\) clearGridUnrelatedStream\(category\);/.test(flat(fnBody("openGridCard"))),
 );
 check(
-  "closing a card clears only a stream that belongs to it",
-  /const stream = reader\.expandedFeedId;[\s\S]{0,260}gridCategoryOwnsFeed\(category, stream\)[\s\S]{0,220}reader\.setExpandedFeed\(null\);[\s\S]{0,120}treeBeforeUnfold = null;/.test(
-    flat(fnBody("toggleGridCard")),
-  ),
+  "closing a card clears only a stream that belongs to it, and leaving reuses it",
+  (() => {
+    const close = flat(fnBody("closeGridCard"));
+    return (
+      /gridOpenCategoryId = null;/.test(close) &&
+      /const stream = reader\.expandedFeedId;[\s\S]{0,260}gridCategoryOwnsFeed\(category, stream\)[\s\S]{0,220}reader\.setExpandedFeed\(null\);[\s\S]{0,120}treeBeforeUnfold = null;/.test(
+        close,
+      ) &&
+      /if \(stream !== null && gridCategoryOwnsFeed\(category, stream\)\)[\s\S]{0,120}pinnedAt = 0;/.test(close) &&
+      /closeGridCard\(category\);/.test(fnBody("toggleGridCard"))
+    );
+  })(),
 );
 check(
   "card handlers never move focus",
   !/\.focus\(/.test(fnBody("toggleGridCard")) &&
+    !/\.focus\(/.test(fnBody("closeGridCard")) &&
     !/\.focus\(/.test(fnBody("openGridCard")) &&
     !/\.focus\(/.test(fnBody("openGridCategoryPosts")) &&
     !/\.focus\(/.test(cardBranch),
