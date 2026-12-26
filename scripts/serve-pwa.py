@@ -47,7 +47,7 @@ import urllib.parse
 DIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "dist")
 
 # Where /api/ goes. Overridable so this can point at a test harness instead.
-UPSTREAM = os.environ.get("HARDLYREAD_UPSTREAM", "https://cenvalweb.tail900410.ts.net:8449")
+UPSTREAM = os.environ.get("HARDLYREAD_UPSTREAM", "http://127.0.0.1:18080")
 
 # Hosts this page will forward for. `/through/<origin>/...` exists so the app can
 # keep the reader's own server URL while its adapter routes still arrive

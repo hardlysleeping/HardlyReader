@@ -81,10 +81,10 @@ check(
 );
 
 const rewritten = planMigration(
-  captureOf([sub("http://pol-ler:8088/feed/1", "P", ["Sites"])], { "pol-ler:8088": "100.79.162.94:8088" }),
+  captureOf([sub("http://pol-ler:8088/feed/1", "P", ["Sites"])], { "pol-ler:8088": "10.0.0.10:8088" }),
   local,
 );
-check("a rewritten feed is proposed at its new address", rewritten.feedsToAdd.join().includes("100.79.162.94"));
+check("a rewritten feed is proposed at its new address", rewritten.feedsToAdd.join().includes("10.0.0.10"));
 check("and the preview says the address changed", rewritten.warnings.some((w) => /different address/.test(w)));
 
 const withStars = captureOf([sub("https://d.example/rss")]);

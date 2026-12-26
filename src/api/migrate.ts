@@ -296,7 +296,7 @@ export function hostLooksLocal(url: string): boolean {
  * Keys are tried as origin (`http://pol-ler:8088`), then `host:port`, then host,
  * so one entry can move every feed behind a service without touching the paths.
  * A target that carries a scheme replaces the whole origin; one without keeps the
- * feed's own scheme, which is what makes `{"pol-ler:8088": "100.79.162.94:8088"}`
+ * feed's own scheme, which is what makes `{"pol-ler:8088": "10.0.0.10:8088"}`
  * work for both http and https sources.
  */
 export function rewriteUrl(url: string, hostMap: HostMap): string | null {

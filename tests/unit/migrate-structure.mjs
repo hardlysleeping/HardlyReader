@@ -116,15 +116,15 @@ check("nothing was rewritten without a map", poller.rewrites.length === 0);
 const mapped = captureStructure(
   [sub("feed/http://pol-ler:8088/feed/12", "http://pol-ler:8088/feed/12", "Scraped", ["Sites"])],
   stamp,
-  { "pol-ler:8088": "100.79.162.94:8088" },
+  { "pol-ler:8088": "10.0.0.10:8088" },
 );
 check(
   "a mapped feed is keyed at its new address",
-  mapped.feeds["http://100.79.162.94:8088/feed/12"] !== undefined,
+  mapped.feeds["http://10.0.0.10:8088/feed/12"] !== undefined,
   JSON.stringify(Object.keys(mapped.feeds)),
 );
 check("the old address is not also subscribed", mapped.feeds["http://pol-ler:8088/feed/12"] === undefined);
-check("the rewrite is reported", mapped.rewrites.length === 1 && mapped.rewrites[0].to === "http://100.79.162.94:8088/feed/12");
+check("the rewrite is reported", mapped.rewrites.length === 1 && mapped.rewrites[0].to === "http://10.0.0.10:8088/feed/12");
 check("a mapped feed is not also unreachable", mapped.unreachable.length === 0);
 
 const originMap = captureStructure(
