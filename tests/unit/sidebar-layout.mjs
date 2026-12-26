@@ -155,7 +155,7 @@ function divSpan(text, className) {
     assert.match(markup, /\{#if inlinePosts && expandedFeed === feed\.id\}/);
   });
   check("a double tap in one pane anchors the category rather than the dead stack", () => {
-    const block = source.slice(source.indexOf("if (!doubled) {"));
+    const block = source.slice(source.indexOf("if (!doubled) {", source.indexOf("function clickCategory")));
     assert.match(block.slice(0, 700), /if \(inlinePosts\) \{\s*void anchorCategory\(category\);/);
     assert.doesNotMatch(block.slice(0, 700), /mobileNav\.show\(2\)/);
   });

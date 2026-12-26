@@ -592,5 +592,72 @@ function noOverlaps(label, controls) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// The find row at a narrow pane: field, view toggle, theme, pin
+// ---------------------------------------------------------------------------
+
+// The category-view switch joins the search row at 30px, the same as the
+// theme and pin controls beside it. At the narrowest pane the row has to hold
+// all four without two boxes sharing an area — the field takes what is left
+// after the three 30px controls and the row's own 6px seams.
+{
+  const SIDEBAR_MIN = 150;
+  const phoneFindrow = ruleBody(sidebar, ':global(html[data-device="phone"]) .findrow', "Sidebar phone");
+  const phoneView = ruleBody(sidebar, ':global(html[data-device="phone"]) .category-view', "Sidebar phone");
+  const pinRule = ruleBody(sidebar, ".find-pin", "Sidebar");
+  const gap = px(phoneFindrow, "gap", "phone findrow gap");
+  const marginMatch = /margin:\s*\S+\s+(-?[\d.]+)px/.exec(phoneFindrow);
+  const margin = marginMatch === null ? Number.NaN : Number(marginMatch[1]);
+  const viewSize = { w: px(phoneView, "width", "phone category-view"), h: px(phoneView, "height", "phone category-view") };
+  const pinSize = { w: px(pinRule, "width", "find-pin"), h: px(pinRule, "height", "find-pin") };
+  const themeSize = 30; // ThemeToggle size={30} beside the field.
+
+  check("the phone's view toggle is a 30×30 target", viewSize.w === 30 && viewSize.h === 30, `${viewSize.w}×${viewSize.h}`);
+  check("the search row's seam is still 6px on a phone", gap === 6, `${gap}`);
+  check("the row's horizontal margin is 8px on a phone", margin === 8, `${margin}`);
+  check("the pin beside it is 30×30", pinSize.w === 30 && pinSize.h === 30, `${pinSize.w}×${pinSize.h}`);
+  check(
+    "the theme switch in the row is 30×30",
+    /<ThemeToggle size=\{30\} \/>/.test(sidebar) && /--mode-size: \{size\}px/.test(read("src/components/ThemeToggle.svelte")),
+  );
+
+  const inner = SIDEBAR_MIN - margin * 2;
+  const fieldW = inner - 3 * (viewSize.w + gap);
+  check(
+    "at a 150px pane the search field keeps a positive width",
+    fieldW > 0,
+    `field ${fieldW}px in ${inner}px`,
+  );
+
+  const find = control("search field", {
+    x: margin,
+    y: 0,
+    w: fieldW,
+    h: 30,
+    tapW: fieldW,
+    tapH: 30,
+  });
+  const controls = [
+    find,
+    ...["category-view", "theme", "pin"].map((name, index) =>
+      control(name, {
+        x: margin + fieldW + gap + index * (viewSize.w + gap),
+        y: 0,
+        w: viewSize.w,
+        h: viewSize.h,
+        tapW: viewSize.w,
+        tapH: viewSize.h,
+      }),
+    ),
+  ];
+  probeAll("the phone find row", controls);
+  noOverlaps("the phone find row", controls);
+  check(
+    "the last control stops at the row's right margin",
+    controls[controls.length - 1].visible.right <= SIDEBAR_MIN - margin + 0.001,
+    `${controls[controls.length - 1].visible.right} against ${SIDEBAR_MIN - margin}`,
+  );
+}
+
 console.log(`${checks - failures}/${checks} checks passed`);
 if (failures) process.exit(1);

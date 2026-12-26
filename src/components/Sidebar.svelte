@@ -18,6 +18,7 @@
     DEFAULT_ICON_PROVIDER,
     feedIcon,
     feedIconImage,
+    feedHue,
     markFeedIconBroken,
     type FeedIcon,
     type FeedIconFailures,
@@ -1579,6 +1580,30 @@
       onclick={toggleDeep}
     >¶</button>
   </div>
+    <!-- Categories as rows or as tiles. A display choice, not arrangement:
+         switching never touches a fold, a pin or hidden state. The glyph is
+         the view it is showing (pressed = tiles); the label and title name the
+         view the press switches to. -->
+    <button
+      class="category-view"
+      aria-pressed={reading.categoryView === "grid"}
+      aria-label={reading.categoryView === "grid" ? "Show categories as rows" : "Show categories as tiles"}
+      title={reading.categoryView === "grid" ? "Showing tiles — click for category rows" : "Showing rows — click for category tiles"}
+      onclick={() => reading.setCategoryView(reading.categoryView === "grid" ? "rows" : "grid")}
+    >
+      {#if reading.categoryView === "grid"}
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="1.5" y="1.5" width="5" height="5" rx="1" />
+          <rect x="9.5" y="1.5" width="5" height="5" rx="1" />
+          <rect x="1.5" y="9.5" width="5" height="5" rx="1" />
+          <rect x="9.5" y="9.5" width="5" height="5" rx="1" />
+        </svg>
+      {:else}
+        <svg viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M1.5 4h1.2M5 4h9M1.5 8h1.2M5 8h9M1.5 12h1.2M5 12h9" />
+        </svg>
+      {/if}
+    </button>
     <!-- Beside the field, because it is a property of what the list looks like,
          not a setting: on a phone the bar keeps the three controls that change
          where you are, and the switch sits where the list begins. -->
@@ -2194,6 +2219,73 @@
     {/if}
   </div>
 
+  {#if reading.categoryView === "grid"}
+    <div class="cat-grid">
+      {#each reader.categories as category, index (category.id)}
+        {@const pinned = reader.isCategoryPinned(category.label)}
+        {@const hiddenCat = reader.isCategoryHidden(category.label)}
+        {@const glyph = icons.iconFor(category.label)}
+        <div
+          class="section cat-tile"
+          data-drag-block
+          data-cat-section={category.id}
+          data-cat-next={reader.categories[index + 1]?.id ?? null}
+          data-drop-section={category.label}
+        >
+          <div class="group" class:pinned>
+            <button
+              class="group-title cat-tile-main"
+              class:pinned
+              class:is-hidden={hiddenCat}
+              class:drop-into={drop !== null && drop.target === category.label && drop.before === null}
+              class:drop-end={drop !== null &&
+                drop.target === category.label &&
+                drop.before === null &&
+                category.feeds.length === 0}
+              class:drop-cat-before={catDrop !== null && catDrop.before === category.id}
+              class:drop-cat-end={catDrop !== null &&
+                catDrop.before === null &&
+                index === reader.categories.length - 1}
+              data-drop-cat={category.label}
+              data-drop-cat-row={category.id}
+              data-drop-cat-next={reader.categories[index + 1]?.id ?? null}
+              data-drop-head={category.label}
+              data-drop-head-prev={reader.categories[index - 1]?.label ?? ""}
+              data-drop-head-first={category.feeds[0]?.id ?? ""}
+              onpointerenter={() => reader.prefetchStream(category.id)}
+              onfocus={() => reader.prefetchStream(category.id)}
+              oncontextmenu={(event) => onCategoryContextMenu(event, category)}
+              onkeydown={(event) => onCategoryKeydown(event, category)}
+              onpointerdown={(event) => onCategoryPointerDown(event, category)}
+              onpointermove={onPointerMove}
+              onpointerup={cancelPress}
+              onpointercancel={cancelPress}
+              onpointerleave={cancelPress}
+              aria-haspopup="menu"
+            >
+              <span class="cat-glyph" aria-hidden="true">
+                {#if glyph !== null}
+                  <Glyph name={glyph} size={20} />
+                {:else}
+                  <span class="icon letter" style="--hue: {feedHue(category.label)}"
+                    >{initials(category.label)}</span
+                  >
+                {/if}
+              </span>
+              <span class="label">{category.label}</span>
+            </button>
+            <button
+              class="open"
+              title={`Open posts in ${category.label}`}
+              aria-label={`Open posts in ${category.label}`}
+            >
+              <span class="count">{reader.countFor(category.id)}</span>
+            </button>
+          </div>
+        </div>
+      {/each}
+    </div>
+  {:else}
   {#each reader.categories as category, index (category.id)}
     {@const pinned = reader.isCategoryPinned(category.label)}
     {@const hiddenCat = reader.isCategoryHidden(category.label)}
@@ -2381,6 +2473,7 @@
       {/if}
     </div>
   {/each}
+  {/if}
   {/if}
   {/if}
 
@@ -3069,6 +3162,66 @@
     padding-right: 6px;
   }
 
+  /* Categories as tiles: an auto-fill grid sized by the pane, so the same
+     categories a row tree lists become thumb-sized targets that wrap. The
+     heading and count keep the row's split: the tile opens in place, the
+     count opens the posts. */
+  .cat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    gap: 6px;
+    padding: 4px 10px 8px;
+  }
+
+  .cat-tile {
+    min-width: 0;
+  }
+
+  .cat-tile .group {
+    position: relative;
+    align-items: stretch;
+    min-height: 34px;
+    border: 1px solid var(--edge-soft);
+    border-radius: 6px;
+    background: var(--surface);
+  }
+
+  .cat-tile-main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    padding: 4px 4px 4px 8px;
+    border: 0;
+    border-radius: 5px 0 0 5px;
+    background: none;
+    color: var(--text);
+    font: inherit;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .cat-tile-main:hover {
+    background: var(--hover);
+  }
+
+  .cat-tile-main .cat-glyph {
+    margin-right: 0;
+  }
+
+  .cat-tile-main.is-hidden .cat-glyph {
+    color: var(--tone-hidden);
+  }
+
+  .cat-tile .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .group-title .label {
     font-weight: 600;
     text-transform: none;
@@ -3407,6 +3560,49 @@
     border-color: var(--border);
   }
 
+  /* Rows or tiles for the category list. A compact mark beside the field — the
+     glyph is the view currently showing (pressed = tiles), and the label/title
+     state where the press goes. */
+  .category-view {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--muted);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .category-view:hover {
+    color: var(--text);
+    background: var(--hover);
+  }
+
+  .category-view[aria-pressed="true"] {
+    color: var(--accent-text);
+    background: var(--accent-soft);
+  }
+
+  .category-view:active {
+    transform: scale(0.95);
+  }
+
+  .category-view svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
   .find:focus-within {
     border-color: color-mix(in srgb, var(--accent) 55%, transparent);
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
@@ -3525,6 +3721,17 @@
   :global(html[data-device="phone"]) .findrow {
     gap: 6px;
     margin: 6px 8px 3px;
+  }
+
+  :global(html[data-device="phone"]) .category-view {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+  }
+
+  :global(html[data-device="phone"]) .category-view svg {
+    width: 16px;
+    height: 16px;
   }
 
   :global(html[data-device="phone"]) .find-input {
