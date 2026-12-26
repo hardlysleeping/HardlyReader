@@ -1,8 +1,7 @@
 # Pane 1 as a grid of categories
 
-**Status: concept, not built.** This document records the design agreed so far
-for an optional way to draw the feeds pane's category tree. Nothing here is in
-the code.
+**Status: built on `plan/category-grid`.** This document records the design
+agreed for an optional way to draw the feeds pane's category tree.
 
 ## What was asked for
 
