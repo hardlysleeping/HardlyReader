@@ -528,6 +528,82 @@
   /** How long two taps count as one gesture; iOS's own double tap is ~300ms. */
   const DOUBLE_TAP_MS = 320;
 
+  /**
+   * The category tile whose card is open in grid mode. Local and transient:
+   * never persisted, and never the same thing as a row's fold, so switching
+   * back to rows restores every fold untouched. One card at a time.
+   */
+  let gridOpenCategoryId = $state<string | null>(null);
+
+  /** Whether an expanded inline stream belongs to this category's card. */
+  function gridCategoryOwnsFeed(category: CategoryGroup, streamId: string): boolean {
+    return streamId === category.id || category.feeds.some((feed) => feed.id === streamId);
+  }
+
+  /**
+   * Opening a card in one pane folds any unrelated inline stream first, so two
+   * large unfolded lists never stack. A stream owned by this category stays.
+   */
+  function clearGridUnrelatedStream(category: CategoryGroup): void {
+    const stream = reader.expandedFeedId;
+    if (stream === null) return;
+    if (!gridCategoryOwnsFeed(category, stream)) {
+      reader.setExpandedFeed(null);
+      treeBeforeUnfold = null;
+      pinnedAt = 0;
+    }
+  }
+
+  function openGridCard(category: CategoryGroup): void {
+    gridOpenCategoryId = category.id;
+    if (inlinePosts) clearGridUnrelatedStream(category);
+  }
+
+  /** A tile heading: one press expands its card, pressing the open one closes it. */
+  function toggleGridCard(category: CategoryGroup): void {
+    if (categoryDrag.justDropped()) return;
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (gridOpenCategoryId === category.id) {
+      gridOpenCategoryId = null;
+      const stream = reader.expandedFeedId;
+      if (stream !== null && gridCategoryOwnsFeed(category, stream)) {
+        reader.setExpandedFeed(null);
+        treeBeforeUnfold = null;
+        pinnedAt = 0;
+      }
+      return;
+    }
+    openGridCard(category);
+  }
+
+  /**
+   * The count beside a tile opens all the category's posts: in one pane the
+   * card opens first so the nested list has a home; in the stack it is the
+   * ordinary category stream.
+   */
+  function openGridCategoryPosts(category: CategoryGroup): void {
+    if (swallowClick) {
+      swallowClick = false;
+      return;
+    }
+    if (!inlinePosts) {
+      openCategory(category);
+      return;
+    }
+    if (gridOpenCategoryId !== category.id) openGridCard(category);
+    void anchorCategory(category);
+  }
+
+  /** Leaving grid discards its transient card without touching row folds. */
+  $effect(() => {
+    if (reading.categoryView !== "grid" && gridOpenCategoryId !== null) {
+      gridOpenCategoryId = null;
+    }
+  });
+
   function toggle(id: string) {
     reader.toggleCategory(id);
   }
@@ -2225,8 +2301,10 @@
         {@const pinned = reader.isCategoryPinned(category.label)}
         {@const hiddenCat = reader.isCategoryHidden(category.label)}
         {@const glyph = icons.iconFor(category.label)}
+        {@const gridOpen = gridOpenCategoryId === category.id}
         <div
           class="section cat-tile"
+          class:expanded={gridOpen}
           data-drag-block
           data-cat-section={category.id}
           data-cat-next={reader.categories[index + 1]?.id ?? null}
@@ -2237,6 +2315,7 @@
               class="group-title cat-tile-main"
               class:pinned
               class:is-hidden={hiddenCat}
+              class:unfolded={inlinePosts && expandedFeed === category.id}
               class:drop-into={drop !== null && drop.target === category.label && drop.before === null}
               class:drop-end={drop !== null &&
                 drop.target === category.label &&
@@ -2252,6 +2331,9 @@
               data-drop-head={category.label}
               data-drop-head-prev={reader.categories[index - 1]?.label ?? ""}
               data-drop-head-first={category.feeds[0]?.id ?? ""}
+              onclick={() => toggleGridCard(category)}
+              aria-expanded={gridOpen}
+              aria-controls={`cat-card-${category.id}`}
               onpointerenter={() => reader.prefetchStream(category.id)}
               onfocus={() => reader.prefetchStream(category.id)}
               oncontextmenu={(event) => onCategoryContextMenu(event, category)}
@@ -2276,11 +2358,85 @@
             </button>
             <button
               class="open"
+              onclick={() => openGridCategoryPosts(category)}
               title={`Open posts in ${category.label}`}
               aria-label={`Open posts in ${category.label}`}
             >
               <span class="count">{reader.countFor(category.id)}</span>
             </button>
+            {#if gridOpen}
+              <div class="cat-card" id={`cat-card-${category.id}`}>
+                {#if inlinePosts && expandedFeed === category.id}
+                  <ArticleList nested />
+                {/if}
+                {#each category.feeds as feed, index (feed.id)}
+                  {@const icon = iconFor(feed)}
+                  {@const mark = feedIconImage(icon, brokenIcons)}
+                  <div class="feedblock">
+                    <button
+                      class="row feed"
+                      class:active={openStreamId === feed.id}
+                      class:pinned={reader.isFeedPinned(feed.id)}
+                      class:unfolded={inlinePosts && expandedFeed === feed.id}
+                      class:drop-before={drop !== null && drop.target === category.label && drop.before === feed.id}
+                      class:drop-after={drop !== null &&
+                        drop.target === category.label &&
+                        drop.before === null &&
+                        index === category.feeds.length - 1}
+                      data-drop-feed={feed.id}
+                      data-drop-cat={category.label}
+                      data-drop-next={category.feeds[index + 1]?.id ?? null}
+                      data-no-drag-scroll
+                      onclick={() => {
+                        if (feedDrag.justDropped()) return;
+                        if (inlinePosts) void toggleFeed(feed);
+                        else openFeed(feed);
+                      }}
+                      aria-expanded={inlinePosts ? expandedFeed === feed.id : undefined}
+                      onpointerenter={() => reader.prefetchStream(feed.id)}
+                      onfocus={() => reader.prefetchStream(feed.id)}
+                      oncontextmenu={(event) => onFeedContextMenu(event, feed)}
+                      onkeydown={(event) => onFeedKeydown(event, feed)}
+                      onpointerdown={(event) => onFeedPointerDown(event, feed)}
+                      onpointermove={onPointerMove}
+                      onpointerup={cancelPress}
+                      onpointercancel={cancelPress}
+                      onpointerleave={cancelPress}
+                      aria-haspopup="menu"
+                      title={feed.title}
+                    >
+                      {#if reader.isFeedPinned(feed.id)}
+                        <svg class="pin" viewBox="0 0 24 24" role="img" aria-label={words.count}>
+                          <path d={MARKER_PATH} />
+                        </svg>
+                      {/if}
+                      {#if mark !== undefined}
+                        <img
+                          class="icon"
+                          src={mark}
+                          alt=""
+                          loading="lazy"
+                          decoding="async"
+                          referrerpolicy="no-referrer"
+                          onerror={() => (brokenIcons = markFeedIconBroken(brokenIcons, mark))}
+                        />
+                      {:else}
+                        <span class="icon letter" style="--hue: {icon.hue}" aria-hidden="true"
+                          >{icon.initial}</span
+                        >
+                      {/if}
+                      <span class="label">{feed.title}</span>
+                      {#if reader.countFor(feed.id) > 0}
+                        <span class="count">{reader.countFor(feed.id)}</span>
+                      {/if}
+                    </button>
+                    {#if inlinePosts && expandedFeed === feed.id}
+                      <ArticleList nested />
+                    {/if}
+                  </div>
+                {/each}
+              </div>
+            {/if}
           </div>
         </div>
       {/each}
@@ -3174,6 +3330,26 @@
   }
 
   .cat-tile {
+    min-width: 0;
+  }
+
+  /* An open tile is the card: it spans the grid and its feed rows sit under
+     the heading in normal flow. Opening snaps; no custom motion is added. */
+  .cat-tile.expanded {
+    grid-column: 1 / -1;
+  }
+
+  .cat-tile.expanded .group {
+    flex-wrap: wrap;
+  }
+
+  .cat-card {
+    flex: 1 1 100%;
+    min-width: 0;
+    padding: 2px 0 4px;
+  }
+
+  .cat-card :global(.list.nested) {
     min-width: 0;
   }
 

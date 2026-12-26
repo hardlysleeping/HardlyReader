@@ -127,8 +127,9 @@ check(
     !/\.sort\(|\.filter\(/.test(gridBranch),
 );
 check(
-  "a collapsed grid draws no feed rows or post lists",
-  !/class="row feed/.test(gridBranch) && !/<ArticleList/.test(gridBranch),
+  "feed rows and post lists are drawn only inside an expanded card",
+  !/class="row feed/.test(gridBranch.slice(0, gridBranch.indexOf("{#if gridOpen}") === -1 ? 0 : gridBranch.indexOf("{#if gridOpen}"))) &&
+    /\{#if gridOpen\}[\s\S]*class="row feed[\s\S]*<ArticleList nested \/>/.test(gridBranch),
 );
 check(
   "hidden categories keep the hidden treatment on their tile",
@@ -157,6 +158,152 @@ check(
     gridBranch.length > 0 &&
     !/clickCategory\s*\(/.test(gridBranch) &&
     !/lastCategoryTap/.test(gridBranch),
+);
+
+// --- the expanded card ------------------------------------------------------
+
+function fnBody(name) {
+  const start = sidebar.indexOf(`function ${name}(`);
+  if (start === -1) return "";
+  const end = sidebar.indexOf("\n  }\n", start);
+  return end === -1 ? "" : sidebar.slice(start, end + 4);
+}
+
+const openCardAt = gridBranch.indexOf("{#if gridOpen}");
+const tileHead = openCardAt >= 0 ? gridBranch.slice(0, openCardAt) : "";
+const cardBranch = openCardAt >= 0 ? gridBranch.slice(openCardAt) : "";
+
+check(
+  "tile headings keep the category menu, keyboard and drag target contract",
+  /oncontextmenu=\{\(event\) => onCategoryContextMenu\(event, category\)\}/.test(tileHead) &&
+    /onkeydown=\{\(event\) => onCategoryKeydown\(event, category\)\}/.test(tileHead) &&
+    /onpointerdown=\{\(event\) => onCategoryPointerDown\(event, category\)\}/.test(tileHead) &&
+    /aria-haspopup="menu"/.test(tileHead) &&
+    /data-drop-cat=\{category\.label\}/.test(tileHead) &&
+    /data-drop-cat-row=\{category\.id\}/.test(tileHead) &&
+    /data-drop-cat-next=\{reader\.categories\[index \+ 1\]\?\.id \?\? null\}/.test(tileHead) &&
+    /data-drop-head=\{category\.label\}/.test(tileHead) &&
+    /data-drop-head-prev=\{reader\.categories\[index - 1\]\?\.label \?\? ""\}/.test(tileHead) &&
+    /data-drop-head-first=\{category\.feeds\[0\]\?\.id \?\? ""\}/.test(tileHead) &&
+    /data-cat-section=\{category\.id\}/.test(tileHead) &&
+    /data-cat-next=\{reader\.categories\[index \+ 1\]\?\.id \?\? null\}/.test(tileHead) &&
+    /data-drag-block/.test(tileHead),
+);
+
+check(
+  "there is one transient local open-card id, never persisted",
+  /let gridOpenCategoryId = \$state<string \| null>\(null\);/.test(sidebar) &&
+    !/gridOpenCategoryId/.test(read("src/state/reading.svelte.ts")) &&
+    !/gridOpenCategoryId/.test(read("src/state/reader.svelte.ts")),
+);
+check(
+  "the tile heading announces expansion and points at a stable card body",
+  flat(gridBranch).includes("aria-expanded={gridOpen}") &&
+    flat(gridBranch).includes("aria-controls={`cat-card-${category.id}`}") &&
+    flat(gridBranch).includes("id={`cat-card-${category.id}`}") &&
+    !/gridOpenCategoryId/.test(rule(".cat-card")),
+);
+check(
+  "pressing the heading toggles the card through its handler",
+  flat(gridBranch).includes("onclick={() => toggleGridCard(category)}"),
+);
+check(
+  "a different tile replaces the open card; the open tile closes it",
+  /if \(gridOpenCategoryId === category\.id\) \{[\s\S]{0,700}gridOpenCategoryId = null;/.test(fnBody("toggleGridCard")) &&
+    /gridOpenCategoryId = category\.id;/.test(fnBody("openGridCard")) &&
+    /openGridCard\(category\);/.test(fnBody("toggleGridCard")) &&
+    !/gridOpenCategoryId\s*=\s*\[|gridOpenCategoryId.*new Set/.test(sidebar),
+);
+check(
+  "the count button is separately labelled to open posts",
+  flat(gridBranch).includes('aria-label={`Open posts in ${category.label}`}') &&
+    flat(gridBranch).includes("onclick={() => openGridCategoryPosts(category)}"),
+);
+check(
+  "one pane expands the card if needed, then anchors the category stream",
+  (() => {
+    const body = flat(fnBody("openGridCategoryPosts"));
+    return (
+      /if \(!inlinePosts\) \{\s*openCategory\(category\);/.test(body) &&
+      /if \(gridOpenCategoryId !== category\.id\) openGridCard\(category\);/.test(body) &&
+      /if \(inlinePosts\)|if \(!inlinePosts\)/.test(body) &&
+      /void anchorCategory\(category\);/.test(body) &&
+      !/mobileNav\.show\(2\)/.test(body)
+    );
+  })(),
+);
+check(
+  "multi-pane count opens the category stream directly",
+  /if \(!inlinePosts\) \{\s*openCategory\(category\);\s*return;/.test(flat(fnBody("openGridCategoryPosts"))),
+);
+check(
+  "open-card feed rows keep toggleFeed in one pane and openFeed in the stack",
+  /if \(feedDrag\.justDropped\(\)\) return;\s*if \(inlinePosts\) void toggleFeed\(feed\);\s*else openFeed\(feed\);/.test(
+    flat(cardBranch),
+  ),
+);
+check(
+  "only the open card renders feed rows and post lists",
+  cardBranch.length > 0 &&
+    /class="row feed/.test(cardBranch) &&
+    /\{#if inlinePosts && expandedFeed === feed\.id\}\s*<ArticleList nested \/>/.test(cardBranch) &&
+    /\{#if inlinePosts && expandedFeed === category\.id\}\s*<ArticleList nested \/>/.test(cardBranch),
+);
+check(
+  "a grid interaction never folds the row tree",
+  !/toggleCategory|collapsedCategories|toggle\(category\.id\)/.test(gridBranch) &&
+    !/toggleCategory|collapsedCategories/.test(fnBody("toggleGridCard")) &&
+    !/toggleCategory|collapsedCategories/.test(fnBody("openGridCategoryPosts")),
+);
+check(
+  "switching to rows clears the transient card, so returning starts closed",
+  /reading\.categoryView !== "grid"[\s\S]{0,80}gridOpenCategoryId = null;/.test(sidebar),
+);
+check(
+  "opening a card clears an inline stream owned by another row",
+  /function gridCategoryOwnsFeed\([\s\S]{0,220}streamId === category\.id \|\| category\.feeds\.some\(\(feed\) => feed\.id === streamId\)/.test(
+    flat(sidebar),
+  ) &&
+    /if \(!gridCategoryOwnsFeed\(category, stream\)\) \{[\s\S]{0,200}reader\.setExpandedFeed\(null\);[\s\S]{0,120}treeBeforeUnfold = null;/.test(
+      flat(fnBody("clearGridUnrelatedStream")),
+    ) &&
+    /if \(inlinePosts\) clearGridUnrelatedStream\(category\);/.test(flat(fnBody("openGridCard"))),
+);
+check(
+  "closing a card clears only a stream that belongs to it",
+  /const stream = reader\.expandedFeedId;[\s\S]{0,260}gridCategoryOwnsFeed\(category, stream\)[\s\S]{0,220}reader\.setExpandedFeed\(null\);[\s\S]{0,120}treeBeforeUnfold = null;/.test(
+    flat(fnBody("toggleGridCard")),
+  ),
+);
+check(
+  "card handlers never move focus",
+  !/\.focus\(/.test(fnBody("toggleGridCard")) &&
+    !/\.focus\(/.test(fnBody("openGridCard")) &&
+    !/\.focus\(/.test(fnBody("openGridCategoryPosts")) &&
+    !/\.focus\(/.test(cardBranch),
+);
+check(
+  "the expanded card is full width and stays in normal flow",
+  /grid-column:\s*1 \/ -1;/.test(rule(".cat-tile.expanded")) &&
+    !/position:\s*(absolute|fixed);/.test(rule(".cat-tile.expanded")) &&
+    !/position:\s*(absolute|fixed);/.test(rule(".cat-card")),
+);
+check(
+  "the card opens in plain flow, with no custom animation",
+  !/animation:|transition:/.test(rule(".cat-tile.expanded")) &&
+    !/animation:|transition:/.test(rule(".cat-card")) &&
+    !/flip|animate\(/i.test(gridBranch) &&
+    !/flip|animate\(/i.test(fnBody("toggleGridCard")),
+);
+check(
+  "expanded feed rows keep feed drag, menu and drop attributes",
+  /class="row feed"/.test(cardBranch) &&
+    /data-drop-feed=\{feed\.id\}/.test(cardBranch) &&
+    /data-drop-cat=\{category\.label\}/.test(cardBranch) &&
+    /data-drop-next=\{category\.feeds\[index \+ 1\]\?\.id \?\? null\}/.test(cardBranch) &&
+    /data-no-drag-scroll/.test(cardBranch) &&
+    /oncontextmenu=\{\(event\) => onFeedContextMenu\(event, feed\)\}/.test(cardBranch) &&
+    /onpointerdown=\{\(event\) => onFeedPointerDown\(event, feed\)\}/.test(cardBranch),
 );
 
 console.log(`\n${checks} checks, ${failures} failure(s)`);
