@@ -4,6 +4,28 @@ All notable changes to HardlyReader are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.55] — 2026-12-25
+
+### Added
+
+- **Pane 1 can show categories as a grid of tiles.** A toggle beside the pane-1
+  search field switches the feeds pane between the usual category rows and a
+  tile grid. The choice is saved with the reading preferences and defaults to
+  rows, so nothing changes until it is pressed. It applies everywhere pane 1 is
+  drawn, including phone layouts.
+- **Tiles expand in place.** Pressing a category tile expands it to the full
+  width of the pane and lists that category's feeds in the ordinary way, pushing
+  the cards around it up or down. One card is open at a time; pressing the open
+  card closes it, and the category's unread count still opens its posts. Tiles
+  keep the category glyph or letter fallback, unread count, pinned and hidden
+  treatments, context menu, drag ordering and feed drop targets.
+
+### Fixed
+
+- **Grid tile drop targets no longer collide with the tile heading.** Dropping a
+  feed onto a collapsed category tile now resolves to the tile rather than the
+  heading marker reserved for the row tree.
+
 ## [0.6.54] — 2026-12-25
 
 ### Added
